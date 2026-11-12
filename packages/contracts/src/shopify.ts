@@ -2,6 +2,9 @@ import { z } from "zod";
 import { IdSchema } from "./core.js";
 import { EncodedPhotoSchema } from "./photos.js";
 import { ProductSchema } from "./product.js";
+import { COMMERCE_LIMITS } from "./commerce.js";
+
+const imageLimit = 8;
 
 export const SHOPIFY_LIMITS = {
   apiVersion: "2026-10",
@@ -14,9 +17,11 @@ export const SHOPIFY_LIMITS = {
   providerResponseBytes: 1024 * 1024,
   providerMs: 10_000,
   operationMs: 120_000,
-  products: 10,
+  products: COMMERCE_LIMITS.activeProducts,
   variants: 64,
-  images: 8,
+  images: imageLimit,
+  // Full collection with every photo, plus bounded read/update headroom.
+  userCallsPerHour: COMMERCE_LIMITS.activeProducts * (imageLimit + 12),
   pageSize: 20,
   pages: 5,
 } as const;
@@ -98,7 +103,7 @@ export const ShopifyStatusSchema = z.strictObject({
     .nullable(),
   expiresAt: z.number().int().nonnegative().nullable(),
   productCount: z.number().int().min(0).max(SHOPIFY_LIMITS.products),
-  createIntents: z
+  exportSlotsUsed: z
     .number()
     .int()
     .min(0)
