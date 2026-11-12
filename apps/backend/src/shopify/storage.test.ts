@@ -1,36 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { spawnSync } from "node:child_process";
-import { LocalShopifyStore } from "./storage.js";
+import { MemoryShopifyStore } from "./storage.js";
 import { ShopifyLedger } from "./ledger.js";
 import { OperationFailure } from "../security/errors.js";
 import { SHOPIFY_LIMITS } from "@retailor/contracts/shopify";
 
-const roots: string[] = [],
-  stores: LocalShopifyStore[] = [];
+const stores: MemoryShopifyStore[] = [];
 async function make() {
-  const directory = await mkdtemp(join(tmpdir(), "retailor-shopify-"));
-  roots.push(directory);
-  const store = new LocalShopifyStore(directory);
+  const store = new MemoryShopifyStore();
   stores.push(store);
   return {
-    directory,
     store,
     ledger: new ShopifyLedger(store, "a".repeat(64), "test-app"),
   };
 }
 afterEach(async () => {
   for (const store of stores.splice(0)) await store.close();
-  for (const directory of roots.splice(0)) {
-    expect(
-      resolve(directory).startsWith(resolve(tmpdir(), "retailor-shopify-")),
-    ).toBe(true);
-    await rm(directory, { recursive: true, force: true });
-  }
 });
-describe("encrypted durable Shopify ledger", () => {
+
+describe("bounded memory-only Shopify authority", () => {
   it("serializes admitted foreground changes, caps eight waiters and removes timed-out waiters", async () => {
     const { store, ledger } = await make();
     await ledger.transact((data) =>
@@ -124,83 +111,61 @@ describe("encrypted durable Shopify ledger", () => {
     ).rejects.toMatchObject({ code: "TOO_LARGE" });
     expect((await store.read()).version).toBe(snapshot.version);
   });
-  it("persists ciphertext across reopen, rejects wrong keys and retains the last committed version", async () => {
-    const { directory, store, ledger } = await make();
-    await ledger.transact((data) => {
+  it("isolates instances, copies snapshots, rejects stale writes and forgets all bytes on close", async () => {
+    const { store, ledger } = await make();
+    await ledger.transact((data) =>
       data.dispatches.push({
         kind: "user",
         owner: "f".repeat(64),
-        expiresAt: 123456789,
-      });
-    });
-    const file = await readFile(join(directory, "ledger.sqlite"));
-    expect(file.includes(Buffer.from("f".repeat(64)))).toBe(false);
-    expect(file.includes(Buffer.from("dispatches"))).toBe(false);
-    await store.close();
-    const reopened = new LocalShopifyStore(directory);
-    stores.push(reopened);
+        expiresAt: 123,
+      }),
+    );
+    const snapshot = await store.read();
     expect(
-      await new ShopifyLedger(reopened, "a".repeat(64), "test-app").inspect(
-        (data) => data.dispatches[0]?.expiresAt,
-      ),
-    ).toBe(123456789);
+      Buffer.from(snapshot.bytes!).includes(Buffer.from("dispatches")),
+    ).toBe(false);
+    const independent = await make();
+    expect(await independent.ledger.inspect((data) => data.dispatches)).toEqual(
+      [],
+    );
+    snapshot.bytes!.fill(0);
+    expect(await ledger.inspect((data) => data.dispatches[0]?.expiresAt)).toBe(
+      123,
+    );
+    await ledger.transact((data) => {
+      data.dispatches[0]!.expiresAt = 124;
+    });
     await expect(
-      new ShopifyLedger(reopened, "b".repeat(64), "test-app").inspect(
-        (data) => data,
-      ),
-    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
-    await expect(
-      new ShopifyLedger(reopened, "a".repeat(64), "changed-app").inspect(
-        (data) => data,
-      ),
-    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+      store.replace(snapshot.version, snapshot.bytes!),
+    ).rejects.toMatchObject({ code: "STALE" });
+    await ledger.close();
+    await expect(store.read()).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    await expect(store.replace("2", new Uint8Array())).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+    });
+    const restarted = await make();
+    expect(await restarted.ledger.inspect((data) => data.dispatches)).toEqual(
+      [],
+    );
   });
-  it("rejects a second live owner and stale CAS without losing the committed state", async () => {
-    const { directory, store, ledger } = await make();
+  it("rejects wrong keys, app identity and modified ciphertext in the same process", async () => {
+    const { store, ledger } = await make();
     await ledger.transact(() => undefined);
-    const old = await store.read();
-    const second = new LocalShopifyStore(directory);
-    stores.push(second);
-    await expect(second.read()).rejects.toMatchObject({ code: "BUSY" });
-    await ledger.transact((data) =>
-      data.dispatches.push({
-        kind: "user",
-        owner: "c".repeat(64),
-        expiresAt: 4,
-      }),
-    );
-    await expect(store.replace(old.version, old.bytes!)).rejects.toMatchObject({
-      code: "STALE",
-    });
-    expect(await ledger.inspect((data) => data.dispatches.length)).toBe(1);
-  });
-  it("recovers OS ownership and rolls back an interrupted native write after process exit", async () => {
-    const { directory, store, ledger } = await make();
-    await ledger.transact((data) =>
-      data.dispatches.push({
-        kind: "user",
-        owner: "d".repeat(64),
-        expiresAt: 99,
-      }),
-    );
-    await store.close();
-    const child = spawnSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        "import {DatabaseSync} from 'node:sqlite'; const d=new DatabaseSync(process.argv[1]); d.exec(\"PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; UPDATE ledger SET bytes=x'00';\"); process.exit(17);",
-        join(directory, "ledger.sqlite"),
-      ],
-      { encoding: "utf8", timeout: 5000 },
-    );
-    expect(child.status).toBe(17);
-    const recovered = new LocalShopifyStore(directory);
-    stores.push(recovered);
-    expect(
-      await new ShopifyLedger(recovered, "a".repeat(64), "test-app").inspect(
-        (data) => data.dispatches[0]?.expiresAt,
+    await expect(
+      new ShopifyLedger(store, "b".repeat(64), "test-app").inspect(
+        (data) => data,
       ),
-    ).toBe(99);
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    await expect(
+      new ShopifyLedger(store, "a".repeat(64), "other-app").inspect(
+        (data) => data,
+      ),
+    ).rejects.toMatchObject({ code: "UNAVAILABLE" });
+    const snapshot = await store.read();
+    snapshot.bytes![28] = snapshot.bytes![28]! ^ 1;
+    await store.replace(snapshot.version, snapshot.bytes!);
+    await expect(ledger.inspect((data) => data)).rejects.toMatchObject({
+      code: "UNAVAILABLE",
+    });
   });
 });
