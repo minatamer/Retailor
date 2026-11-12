@@ -1,4 +1,5 @@
-import { randomBytes } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { SHOPIFY_LIMITS } from "@retailor/contracts/shopify";
 import { authenticated, installationFor } from "./service.js";
 import type { ShopifyService, ShopifyScope } from "./service.js";
 import type { ShopifyCatalogue } from "./catalogue.js";
@@ -8,47 +9,32 @@ import { ShopifyAccessRejected } from "./provider.js";
 import { ShopifyCollection } from "./collection.js";
 
 export const CLEANUP = {
-  cadenceMs: 60000,
   sweepMs: 55000,
-  calls: 40,
+  // Three calls per product and collection, plus refresh/identity/uninstall headroom.
+  calls: SHOPIFY_LIMITS.products * 3 + 8,
   attempts: 8,
-  credentialMs: 86400000,
-  metadataMs: 7 * 86400000,
 } as const;
-const backoff = [
-  60000, 120000, 300000, 900000, 3600000, 14400000, 43200000, 86400000,
-];
-const delay = (attempt: number, error?: unknown) =>
-  Math.max(
-    backoff[Math.min(attempt - 1, 7)]!,
-    error instanceof ShopifyRateLimit ? error.retryAfterMs : 0,
-  );
+// Deliberate retries need no synthetic worker backoff. Keep Shopify's actual
+// Retry-After plus the existing attempt/rate/lease/call/deadline limits.
+const delay = (error: unknown) =>
+  error instanceof ShopifyRateLimit ? error.retryAfterMs : 0;
 
-/** Same durable use case for browser requests, local timer and private scheduled job. */
+export function cleanupDiagnostic(code: string, calls = 0, visited = 0) {
+  try {
+    process.stderr.write(
+      `${JSON.stringify({ schemaVersion: 1, event: "shopify_cleanup", operation: "sweep", code, calls, visited, requestId: `req_${randomUUID()}`, source: "shopify/cleanup.ts" })}\n`,
+    );
+  } catch {
+    /* A diagnostic output failure must not change the removal result. */
+  }
+}
+
+/** Explicit request-owned removal; no timer, scheduler or expiry deletion. */
 export class ShopifyCleanup {
-  private requested: (() => void) | undefined;
   constructor(
     readonly auth: ShopifyService,
     readonly catalogue: ShopifyCatalogue,
   ) {}
-
-  /** Explicit local runner only; hosted cleanup keeps its private scheduler. */
-  onRequested(wake: () => void) {
-    if (this.requested) return deny("BUSY", 429);
-    this.requested = wake;
-    return () => {
-      if (this.requested === wake) this.requested = undefined;
-    };
-  }
-
-  async beforeWrite(signal: AbortSignal) {
-    signal.throwIfAborted();
-    const available = await this.auth.ledger.inspect(
-      (data) =>
-        data.lastSweepAt > 0 && this.auth.clock() - data.lastSweepAt <= 120000,
-    );
-    if (!available) return deny("UNAVAILABLE", 503);
-  }
 
   async request(
     cookie: string | undefined,
@@ -56,7 +42,7 @@ export class ShopifyCleanup {
     workspaceId: string,
     exportId?: string,
   ) {
-    const requested = await this.auth.ledger.transact((data) => {
+    await this.auth.ledger.transact((data) => {
       const now = this.auth.clock(),
         binding = authenticated(data, cookie, proof, workspaceId, now, true),
         installation = installationFor(data, binding);
@@ -86,72 +72,35 @@ export class ShopifyCleanup {
             : "cleanup_pending";
         binding.pending = null;
       }
-      // Fence any foreground result before acknowledging durable removal/end.
+      // Fence foreground results before acknowledging explicit removal.
       binding.generation++;
       return installation.state !== "cleaned";
     });
-    // Ownership and the durable fence must succeed before waking maintenance.
-    if (requested) this.requested?.();
     return this.auth.status(cookie, proof, workspaceId, true);
   }
 
-  async sweep(parent: AbortSignal) {
+  async sweep(
+    parent: AbortSignal,
+    cookie: string | undefined,
+    proof: string | undefined,
+    workspaceId: string,
+  ) {
     parent.throwIfAborted();
-    const owner = randomBytes(32).toString("hex"),
-      clock = this.auth.clock;
-    const claimed = await this.auth.ledger.transact((data) => {
-      const now = clock();
-      if (data.maintenance && data.maintenance.expiresAt > now) return false;
-      data.maintenance = { owner, expiresAt: now + 75000 };
-      // Persist expiry/retention even if the browser and provider are gone.
-      for (const installation of data.installations) {
-        if (installation.expiresAt <= now && installation.endedAt === null) {
-          installation.endedAt = installation.expiresAt;
-          if (installation.state !== "cleaned")
-            installation.state = installation.accessBlocked
-              ? "needs_attention"
-              : "cleanup_pending";
-          const binding = data.bindings.find(
-            (item) => item.id === installation.bindingId,
-          );
-          if (binding) {
-            binding.generation++;
-            binding.pending = null;
-          }
-        }
-        if (
-          installation.endedAt !== null &&
-          now >= installation.endedAt + CLEANUP.credentialMs
-        ) {
-          installation.tokens = null;
-          if (installation.state !== "cleaned")
-            installation.state = "needs_attention";
-        }
-      }
-      data.installations = data.installations.filter(
-        (installation) =>
-          !(
-            installation.notice === "redact" &&
-            ((installation.endedAt !== null && !installation.tokens) ||
-              installation.accessBlocked) &&
-            (!installation.lease || installation.lease.expiresAt <= now)
-          ) &&
-          (installation.endedAt === null ||
-            now < installation.endedAt + CLEANUP.metadataMs),
+    const clock = this.auth.clock;
+    const target = await this.auth.ledger.inspect((data) => {
+      const binding = authenticated(
+        data,
+        cookie,
+        proof,
+        workspaceId,
+        clock(),
+        true,
       );
-      data.bindings = data.bindings.filter(
-        (binding) =>
-          binding.expiresAt > now ||
-          data.installations.some(
-            (installation) => installation.bindingId === binding.id,
-          ),
-      );
-      data.deliveries = data.deliveries.filter(
-        (delivery) => delivery.expiresAt > now,
-      );
-      return true;
+      const installation = installationFor(data, binding);
+      if (!installation || installation.appId !== this.auth.appId) return null;
+      return { shop: installation.shop, bindingId: binding.id };
     });
-    if (!claimed) return { claimed: false, calls: 0, visited: 0 };
+    if (!target) return { claimed: false, calls: 0, visited: 0 };
     const stop = new AbortController(),
       signal = AbortSignal.any([parent, stop.signal]),
       timer = setTimeout(() => stop.abort(), CLEANUP.sweepMs);
@@ -166,6 +115,8 @@ export class ShopifyCleanup {
         data.installations
           .filter(
             (installation) =>
+              installation.shop === target.shop &&
+              installation.bindingId === target.bindingId &&
               installation.tokens &&
               !installation.accessBlocked &&
               installation.maintenanceDue <= clock() &&
@@ -183,7 +134,7 @@ export class ShopifyCleanup {
         if (signal.aborted || calls >= CLEANUP.calls) break;
         visited++;
         try {
-          await this.auth.withMaintenance(
+          await this.auth.withRemoval(
             shop,
             signal,
             budget,
@@ -203,8 +154,7 @@ export class ShopifyCleanup {
                 if (installation.uninstallDispatched)
                   await scope.update((current) => {
                     current.maintenanceAttempts++;
-                    current.maintenanceDue =
-                      clock() + delay(current.maintenanceAttempts);
+                    current.maintenanceDue = clock();
                   });
                 // Webhook headers have no installation generation; current credentials decide.
                 await scope.admit();
@@ -266,7 +216,7 @@ export class ShopifyCleanup {
                     (item) => item.id === intent.id,
                   )!;
                   row.cleanupAttempts++;
-                  row.cleanupDue = clock() + delay(row.cleanupAttempts);
+                  row.cleanupDue = clock();
                   row.removalRequested = true;
                 });
                 try {
@@ -282,8 +232,7 @@ export class ShopifyCleanup {
                     const row = current.products.find(
                       (item) => item.id === intent.id,
                     )!;
-                    row.cleanupDue =
-                      clock() + delay(row.cleanupAttempts, error);
+                    row.cleanupDue = clock() + delay(error);
                     row.state =
                       row.cleanupAttempts >= CLEANUP.attempts
                         ? "needs_attention"
@@ -307,8 +256,7 @@ export class ShopifyCleanup {
               if (removeCollection && calls + 3 <= CLEANUP.calls) {
                 await scope.update((current) => {
                   current.maintenanceAttempts++;
-                  current.maintenanceDue =
-                    clock() + delay(current.maintenanceAttempts);
+                  current.maintenanceDue = clock();
                 });
                 await new ShopifyCollection(
                   this.catalogue.provider.collections,
@@ -332,10 +280,9 @@ export class ShopifyCleanup {
               await scope.update((current) => {
                 current.uninstallDispatched = true;
                 // Collection removal and uninstall share this sweep's single
-                // maintenance attempt; never exceed the durable eight-attempt cap.
+                // maintenance attempt; never exceed the eight-attempt cap.
                 if (!removeCollection) current.maintenanceAttempts++;
-                current.maintenanceDue =
-                  clock() + delay(current.maintenanceAttempts);
+                current.maintenanceDue = clock();
               });
               const success = await this.catalogue.provider.uninstall(context);
               await scope.update((current) => {
@@ -349,14 +296,16 @@ export class ShopifyCleanup {
                 }
               });
             },
+            target.bindingId,
           );
         } catch (error) {
-          // Durable leases/budgets are checked before recording an attempt: a busy
+          // Process-local leases/budgets are checked before recording an attempt: a busy
           // foreground owner is not a failed cleanup and never loses its mapping.
           if (!(error instanceof OperationFailure && error.code === "BUSY")) {
             await this.auth.ledger.transact((data) => {
               const installation = data.installations.find(
-                (item) => item.shop === shop,
+                (item) =>
+                  item.shop === shop && item.bindingId === target.bindingId,
               );
               if (!installation || installation.lease) return;
               if (!installation.uninstallDispatched)
@@ -364,8 +313,7 @@ export class ShopifyCleanup {
                   8,
                   installation.maintenanceAttempts + 1,
                 );
-              installation.maintenanceDue =
-                clock() + delay(installation.maintenanceAttempts, error);
+              installation.maintenanceDue = clock() + delay(error);
               installation.state = "needs_attention";
             });
           }
@@ -375,12 +323,6 @@ export class ShopifyCleanup {
     } finally {
       clearTimeout(timer);
       stop.abort();
-      await this.auth.ledger.transact((data) => {
-        if (data.maintenance?.owner === owner) {
-          data.maintenance = null;
-          data.lastSweepAt = clock();
-        }
-      });
     }
   }
 
