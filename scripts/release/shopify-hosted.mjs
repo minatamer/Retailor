@@ -6,10 +6,6 @@ export const SHOPIFY_RELEASE = Object.freeze({
   project: "retailor-511714",
   region: "europe-west1",
   origin: "https://tryretailor.com",
-  ledgerBucket: "retailor-511714-shopify-ledger",
-  scheduler: "retailor-shopify-cleanup",
-  schedulerIdentity:
-    "retailor-shopify-cleanup@retailor-511714.iam.gserviceaccount.com",
   backend: "retailor-backend",
   frontend: "retailor-frontend",
   backendAudience: "https://retailor-backend-xmacampiyq-ew.a.run.app",
