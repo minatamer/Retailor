@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ShopifyStatusSchema,
+  SHOPIFY_LIMITS,
   ShopifyImportResultSchema,
 } from "@retailor/contracts/shopify";
 import { importCandidate } from "./import-model";
@@ -100,7 +101,7 @@ function requests(now = () => start) {
     }),
     write: vi.fn(async (input: Parameters<ShopifyRequester["write"]>[0]) => {
       const entry: ShopifyExportSummary = {
-        id: String(state.exports.length + 1).repeat(64),
+        id: (state.exports.length + 1).toString(16).padStart(64, "0"),
         sourceProductId: input.product.id,
         revision: input.revision,
         state: "ready",
@@ -109,7 +110,7 @@ function requests(now = () => start) {
       };
       state.exports.push(entry);
       state.productCount++;
-      state.createIntents++;
+      state.exportSlotsUsed++;
       return { schemaVersion: 1 as const, export: entry };
     }),
     check: vi.fn(async (_workspace: string, id: string) => ({
@@ -201,6 +202,50 @@ const inputFor = async (value = product, revision = 1) => ({
 });
 
 describe("bounded session-owned Shopify child", () => {
+  it("reviews and confirms the full active collection and reuses a verified removed slot", async () => {
+    const h = await childSetup(true);
+    const products = Array.from(
+      { length: SHOPIFY_LIMITS.products },
+      (_, n) => ({ ...structuredClone(product), id: `sample_${n}` }),
+    );
+    h.child.prepare(products, false);
+    expect(h.child.getSnapshot().review?.products).toHaveLength(
+      SHOPIFY_LIMITS.products,
+    );
+    await h.child.confirm(inputFor);
+    expect(h.port.write).toHaveBeenCalledTimes(SHOPIFY_LIMITS.products);
+    expect(h.child.getSnapshot().status?.exports).toHaveLength(
+      SHOPIFY_LIMITS.products,
+    );
+    expect(h.child.getSnapshot().status?.exportSlotsUsed).toBe(
+      SHOPIFY_LIMITS.products,
+    );
+    expect(
+      h.child.getSnapshot().status?.exports.map((row) => row.sourceProductId),
+    ).toEqual(products.map((row) => row.id));
+    h.child.prepare([...products, { ...product, id: "overflow" }], false);
+    expect(h.child.getSnapshot().review).toBeNull();
+    h.port.remove.mockImplementationOnce(async () => {
+      h.state.exports[0]!.state = "removed";
+      h.state.exportSlotsUsed--;
+      return structuredClone(h.state);
+    });
+    await h.child.remove(h.state.exports[0]!.id);
+    expect(h.child.getSnapshot().status?.exportSlotsUsed).toBe(
+      SHOPIFY_LIMITS.products - 1,
+    );
+    h.child.prepare([products[0]!], false);
+    await h.child.confirm(inputFor);
+    expect(
+      h.child
+        .getSnapshot()
+        .status?.exports.filter((row) => row.state !== "removed"),
+    ).toHaveLength(SHOPIFY_LIMITS.products);
+    expect(h.child.getSnapshot().status?.exportSlotsUsed).toBe(
+      SHOPIFY_LIMITS.products,
+    );
+  });
+
   it("reads once per catalogue visit, deduplicates visibility/status updates, and leaves onboarding read-free", async () => {
     const h = await childSetup(true);
     h.child.visible(true);
@@ -524,7 +569,7 @@ describe("bounded session-owned Shopify child", () => {
     await vi.advanceTimersByTimeAsync(90000);
     expect(h.port.status).toHaveBeenCalledTimes(13);
   });
-  it("shows the acknowledged ended state, checks removal promptly and stops after confirmed cleanup", async () => {
+  it("keeps incomplete removal idle until the user explicitly retries, then displays verified completion", async () => {
     const h = await childSetup(true);
     vi.useFakeTimers();
     h.child.visible(true);
@@ -532,35 +577,31 @@ describe("bounded session-owned Shopify child", () => {
     expect(h.child.getSnapshot()).toMatchObject({
       verified: true,
       status: { ended: true, state: "cleanup_pending" },
-      notice: "",
     });
-    await vi.advanceTimersByTimeAsync(4999);
+    await vi.advanceTimersByTimeAsync(90000 * 20);
     expect(h.port.status).toHaveBeenCalledTimes(1);
-    h.state.state = "cleaned";
-    await vi.advanceTimersByTimeAsync(1);
+    expect(h.port.end).toHaveBeenCalledTimes(1);
+    h.port.end.mockImplementationOnce(async () => ({
+      ...h.state,
+      state: "cleaned",
+    }));
+    await h.child.disconnect();
     expect(h.child.getSnapshot()).toMatchObject({
       verified: true,
       status: { ended: true, state: "cleaned" },
-      notice: "",
     });
-    expect(h.port.status).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(90000 * 20);
-    expect(h.port.status).toHaveBeenCalledTimes(2);
+    expect(h.port.end).toHaveBeenCalledTimes(2);
   });
-  it("keeps removal polling bounded, slows after six initial checks and cancels when hidden", async () => {
+  it("does not schedule removal checks after disconnection or when revisiting the page", async () => {
     const h = await childSetup(true);
     vi.useFakeTimers();
     h.child.visible(true);
     await h.child.disconnect();
-    await vi.advanceTimersByTimeAsync(30000);
-    expect(h.port.status).toHaveBeenCalledTimes(7);
-    await vi.advanceTimersByTimeAsync(89999);
-    expect(h.port.status).toHaveBeenCalledTimes(7);
-    await vi.advanceTimersByTimeAsync(1 + 90000 * 20);
-    expect(h.port.status).toHaveBeenCalledTimes(13);
     h.child.visible(false);
-    await vi.advanceTimersByTimeAsync(90000);
-    expect(h.port.status).toHaveBeenCalledTimes(13);
+    h.child.visible(true);
+    await vi.advanceTimersByTimeAsync(90000 * 20);
+    expect(h.port.status).toHaveBeenCalledTimes(1);
+    expect(h.port.end).toHaveBeenCalledTimes(1);
   });
   it("does not claim an acknowledged disconnect when the request fails, and can verify the real outcome", async () => {
     const h = await childSetup(true);
@@ -577,36 +618,70 @@ describe("bounded session-owned Shopify child", () => {
       status: { ended: false, state: "connected" },
     });
   });
-  it("honors Retry-After during removal and never turns a failed check into cleanup completion", async () => {
+  it("honors Retry-After for an explicit removal retry without claiming background cleanup", async () => {
     const h = await childSetup(true);
     vi.useFakeTimers();
     h.child.visible(true);
     await h.child.disconnect();
-    h.port.status.mockRejectedValueOnce(
+    h.port.end.mockRejectedValueOnce(
       new ApiRequestError("BUSY", "req_check", 20000),
     );
-    h.advance(5000);
-    await vi.advanceTimersByTimeAsync(5000);
+    await h.child.disconnect();
+    expect(h.child.getSnapshot().notice).toContain("not confirmed");
+    expect(h.child.getSnapshot().notice).not.toContain("backstop");
+    await h.child.disconnect();
+    expect(h.port.end).toHaveBeenCalledTimes(2);
+    h.advance(20000);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(h.port.end).toHaveBeenCalledTimes(2);
+    await h.child.disconnect();
+    expect(h.port.end).toHaveBeenCalledTimes(3);
+  });
+  it("explains lost server-memory authority on restore without minting authority for the saved demo", async () => {
+    const h = await childSetup(true);
+    h.child.dispose();
+    h.port.status.mockRejectedValueOnce(
+      new ApiRequestError("FORBIDDEN", "req_lost"),
+    );
+    h.port.session.mockClear();
+    const restored = new ShopifyController(
+      h.context,
+      h.port,
+      h.changed,
+      h.storage,
+      vi.fn(),
+      () => start,
+    );
+    children.push(restored);
+    await restored.initialize();
+    expect(restored.getSnapshot()).toMatchObject({
+      verified: false,
+      status: null,
+      busy: null,
+    });
+    expect(restored.getSnapshot().notice).toContain("Start a fresh demo");
+    expect(restored.getSnapshot().notice).toContain(
+      "Earlier exports may still be in Shopify",
+    );
+    expect(h.port.session).not.toHaveBeenCalled();
+  });
+  it("drops an already-open connection after lost server-memory authority without repeating status polls", async () => {
+    const h = await childSetup(true);
+    vi.useFakeTimers();
+    h.child.visible(true);
+    h.port.status.mockRejectedValueOnce(
+      new ApiRequestError("FORBIDDEN", "req_lost"),
+    );
+    await h.child.refresh();
     expect(h.child.getSnapshot()).toMatchObject({
       verified: false,
-      status: { ended: true, state: "cleanup_pending" },
-      notice: expect.stringContaining("could not be checked"),
+      status: null,
+      busy: null,
     });
+    expect(h.child.getSnapshot().notice).toContain("Start a fresh demo");
+    expect(h.storage.getItem(SHOPIFY_TAB_KEY)).toBeNull();
+    await vi.advanceTimersByTimeAsync(90000 * 20);
     expect(h.port.status).toHaveBeenCalledTimes(2);
-    h.advance(19999);
-    await vi.advanceTimersByTimeAsync(19999);
-    expect(h.port.status).toHaveBeenCalledTimes(2);
-    h.advance(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(h.port.status).toHaveBeenCalledTimes(3);
-    expect(h.child.getSnapshot()).toMatchObject({
-      verified: true,
-      status: { ended: true, state: "cleanup_pending" },
-      notice: "",
-    });
-    h.child.visible(false);
-    await vi.advanceTimersByTimeAsync(90000);
-    expect(h.port.status).toHaveBeenCalledTimes(3);
   });
   it("does not mint a new seal for an older or copied unsealed workspace", async () => {
     const h = await childSetup();
@@ -676,58 +751,67 @@ describe("real session integration", () => {
     expect(c.getSnapshot().state.stage).toBe("storefront");
     expect(c.getSnapshot().tour).toBeNull();
   });
-  it("connects, reviews exact current photos, writes only explicitly, and restores authority separately", async () => {
-    const env = environment();
-    environments.push(env);
-    const { port } = requests(env.clock),
-      c = await env.open({ shopifyRequest: port });
-    await vi.waitFor(() => expect(c.getSnapshot().shopify.verified).toBe(true));
-    await c.photos.add([file("one")]);
-    await c.draftCatalogue();
-    c.publish();
-    c.useCurrentLook();
-    c.keepWordmark();
-    c.acceptDesign();
-    await c.connectShopify();
-    await c.simulateShopify(true);
-    c.continueFromConnection();
-    c.go("dashboard");
-    c.ownerNavigate("connections");
-    const graph = c.getSnapshot().state.graph;
-    c.shopifyVisible(true, true);
-    await vi.waitFor(() =>
-      expect(c.getSnapshot().shopify.catalogue?.page).toBe(1),
-    );
-    expect(port.products).toHaveBeenCalledTimes(1);
-    expect(c.getSnapshot().state.graph).toBe(graph);
-    c.reviewShopify([graph.products[0]!.id]);
-    expect(port.write).not.toHaveBeenCalled();
-    await c.confirmShopify();
-    expect(port.write).toHaveBeenCalledTimes(1);
-    expect(port.write.mock.calls[0]![0].photos).toHaveLength(1);
-    expect(c.getSnapshot().state.graph).toBe(graph);
-    expect(env.storage.getItem(SESSION_KEY)).not.toContain(proof);
-    c.dispose();
-    const originalStatus = port.status.getMockImplementation()!;
-    let verify!: (
-      value: Awaited<ReturnType<ShopifyRequester["status"]>>,
-    ) => void;
-    port.status.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          verify = resolve;
-        }),
-    );
-    const resumed = await env.open({ shopifyRequest: port });
-    expect(resumed.getSnapshot().shopify.verified).toBe(false);
-    await vi.waitFor(() => expect(verify).toBeTypeOf("function"));
-    verify(await originalStatus());
-    await vi.waitFor(() =>
-      expect(resumed.getSnapshot().shopify.verified).toBe(true),
-    );
-    expect(port.session).toHaveBeenCalledTimes(1);
-    expect(port.write).toHaveBeenCalledTimes(1);
-  });
+  it.each([15, 20])(
+    "connects and exports %i exact photo-bearing products through the real session entry and restores authority separately",
+    async (count) => {
+      const env = environment();
+      environments.push(env);
+      const { port } = requests(env.clock),
+        c = await env.open({ shopifyRequest: port });
+      await vi.waitFor(() =>
+        expect(c.getSnapshot().shopify.verified).toBe(true),
+      );
+      await c.photos.add(
+        Array.from({ length: count }, (_, n) => file(`sample-${n}`)),
+      );
+      await c.draftCatalogue();
+      c.publish();
+      c.useCurrentLook();
+      c.keepWordmark();
+      c.acceptDesign();
+      await c.connectShopify();
+      await c.simulateShopify(true);
+      c.continueFromConnection();
+      c.go("dashboard");
+      c.ownerNavigate("connections");
+      const graph = c.getSnapshot().state.graph;
+      c.shopifyVisible(true, true);
+      await vi.waitFor(() =>
+        expect(c.getSnapshot().shopify.catalogue?.page).toBe(1),
+      );
+      expect(port.products).toHaveBeenCalledTimes(1);
+      expect(c.getSnapshot().state.graph).toBe(graph);
+      expect(graph.products).toHaveLength(count);
+      c.reviewShopify(graph.products.map((row) => row.id));
+      expect(c.getSnapshot().shopify.review?.products).toHaveLength(count);
+      expect(port.write).not.toHaveBeenCalled();
+      await c.confirmShopify();
+      expect(port.write).toHaveBeenCalledTimes(count);
+      expect(port.write.mock.calls[0]![0].photos).toHaveLength(1);
+      expect(c.getSnapshot().state.graph).toBe(graph);
+      expect(env.storage.getItem(SESSION_KEY)).not.toContain(proof);
+      c.dispose();
+      const originalStatus = port.status.getMockImplementation()!;
+      let verify!: (
+        value: Awaited<ReturnType<ShopifyRequester["status"]>>,
+      ) => void;
+      port.status.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            verify = resolve;
+          }),
+      );
+      const resumed = await env.open({ shopifyRequest: port });
+      expect(resumed.getSnapshot().shopify.verified).toBe(false);
+      await vi.waitFor(() => expect(verify).toBeTypeOf("function"));
+      verify(await originalStatus());
+      await vi.waitFor(() =>
+        expect(resumed.getSnapshot().shopify.verified).toBe(true),
+      );
+      expect(port.session).toHaveBeenCalledTimes(1);
+      expect(port.write).toHaveBeenCalledTimes(count);
+    },
+  );
 });
 
 function importSource(id = "gid://shopify/Product/123") {
