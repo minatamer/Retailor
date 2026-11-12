@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { forward, parseBridgeConfig } from "./bridge";
+import { API_ROUTES, CapabilitiesSchema } from "@retailor/contracts/api";
 const config = parseBridgeConfig({ APP_ENV: "test" });
 function ports() {
   return {
@@ -12,6 +13,50 @@ function ports() {
     requestId: () => "req_test",
   };
 }
+
+it("allows cold config after the old five-second cutoff, but cancels at the finite deadline without retry", async () => {
+  vi.useFakeTimers();
+  try {
+    const io = ports();
+    const capability = { available: false, reason: "not-implemented" };
+    const payload = CapabilitiesSchema.parse({
+      schemaVersion: 1,
+      mode: "fake",
+      paidEnabled: false,
+      vision: capability,
+      tailor: capability,
+      logos: capability,
+      eur: capability,
+    });
+    io.fetch.mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5500));
+      return Response.json(payload);
+    });
+    const cold = forward(new Request("http://x"), "config", config, io);
+    await vi.advanceTimersByTimeAsync(5500);
+    expect((await cold).status).toBe(200);
+    expect(io.fetch).toHaveBeenCalledTimes(1);
+    io.fetch.mockImplementationOnce(
+      async (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init!.signal!.addEventListener(
+            "abort",
+            () => reject(new Error("aborted")),
+            { once: true },
+          );
+        }),
+    );
+    const hanging = forward(new Request("http://x"), "config", config, io);
+    await vi.advanceTimersByTimeAsync(API_ROUTES.config.timeoutMs);
+    const result = await hanging;
+    expect(result.status).toBe(504);
+    expect((await result.json()).error.code).toBe("DEADLINE");
+    expect(io.fetch).toHaveBeenCalledTimes(2);
+    expect(io.fetch.mock.calls[1]![1]!.signal!.aborted).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 describe("fixed bounded private bridge", () => {
   it("validates the fixed public quote and rejects currency query overrides without fetching", async () => {
     const io = ports();
