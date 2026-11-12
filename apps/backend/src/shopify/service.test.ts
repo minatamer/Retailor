@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
 import request from "supertest";
 import { ShopifyService, shopifyCookie } from "./service.js";
 import { ShopifyLedger } from "./ledger.js";
-import { LocalShopifyStore } from "./storage.js";
+import { MemoryShopifyStore } from "./storage.js";
 import { verifyShopifyQuery } from "./provider.js";
 import type { ShopifyProvider } from "./provider.js";
 import type { Tokens } from "./model.js";
@@ -15,14 +12,11 @@ import { composeRuntime } from "../runtime/compose.js";
 import { parseEnvironment } from "../config/environment.js";
 import { OperationFailure } from "../security/errors.js";
 
-const roots: string[] = [],
-  services: ShopifyService[] = [];
+const services: ShopifyService[] = [];
 const shop = "retailor-test.myshopify.com",
   secret = "test-only-secret";
 async function setup() {
   let now = 1_794_305_000_000;
-  const directory = await mkdtemp(join(tmpdir(), "retailor-shopify-"));
-  roots.push(directory);
   const exchange = vi.fn(async (_domain: string): Promise<Tokens> => ({
     access: "test_access",
     refresh: "test_refresh",
@@ -57,9 +51,10 @@ async function setup() {
   };
   const service = new ShopifyService(
     new ShopifyLedger(
-      new LocalShopifyStore(directory),
+      new MemoryShopifyStore(),
       "a".repeat(64),
       "test-app",
+      () => now,
     ),
     provider,
     "test-app",
@@ -125,7 +120,6 @@ async function setup() {
     return state;
   }
   return {
-    directory,
     service,
     provider,
     exchange,
@@ -144,14 +138,83 @@ async function setup() {
 }
 afterEach(async () => {
   for (const service of services.splice(0)) await service.close();
-  for (const directory of roots.splice(0)) {
-    expect(
-      resolve(directory).startsWith(resolve(tmpdir(), "retailor-shopify-")),
-    ).toBe(true);
-    await rm(directory, { recursive: true, force: true });
-  }
 });
 describe("session-bound standalone Shopify authorization", () => {
+  it.each(["foreground", "removal"] as const)(
+    "keeps the bounded %s lease during reset so a new connection cannot overtake settling work",
+    async (kind) => {
+      const h = await setup();
+      await h.connect();
+      let finish!: () => void, entered!: () => void;
+      const held = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      const work: Parameters<ShopifyService["withConnection"]>[4] = async (
+        _installation,
+        _tokens,
+        scope,
+      ) => {
+        entered();
+        await held;
+        await scope.admit();
+      };
+      const bindingId = await h.service.ledger.inspect(
+        (data) => data.installations[0]!.bindingId,
+      );
+      const running = (
+        kind === "foreground"
+          ? h.service.withConnection(
+              h.issued.cookie,
+              h.issued.result.tabProof,
+              "workspace",
+              new AbortController().signal,
+              work,
+            )
+          : h.service.withRemoval(
+              shop,
+              new AbortController().signal,
+              () => {},
+              work,
+              bindingId,
+            )
+      ).catch((error: unknown) => error);
+      await started;
+      await h.service.detach(
+        h.issued.cookie,
+        h.issued.result.tabProof,
+        "workspace",
+      );
+      const next = await h.service.session(h.issued.cookie, {
+        schemaVersion: 1,
+        workspaceId: "fresh_after_reset",
+        createdAt: h.clock(),
+      });
+      await h.service.connect(next.cookie, next.result.tabProof, {
+        schemaVersion: 1,
+        workspaceId: "fresh_after_reset",
+        returnTo: "connections",
+      });
+      const first = await h.service.install(next.cookie, h.installQuery()).then(
+        () => "opened",
+        (error: { code: string }) => error.code,
+      );
+      finish();
+      expect(await running).toMatchObject({ code: "STALE" });
+      expect(first).toBe("BUSY");
+      expect(
+        await h.service.ledger.inspect((data) => data.installations),
+      ).toEqual([]);
+      expect(
+        new URL(
+          (await h.service.install(next.cookie, h.installQuery()))
+            .authorizationUrl,
+        ).hostname,
+      ).toBe(shop);
+    },
+  );
   it("connects two independently selected dev shops through one app while isolating their cookies, proofs and tokens", async () => {
     const h = await setup();
     const secondShop = "unrelated-partner-dev.myshopify.com";
@@ -417,43 +480,46 @@ describe("session-bound standalone Shopify authorization", () => {
       })),
     ).toEqual({ state: "cleanup_pending", refresh: "rotated_refresh" });
   });
-  it("resumes a pending signed consent after a real local adapter restart", async () => {
+  it("forgets pending consent and connection authority on process restart without replaying OAuth", async () => {
     const h = await setup(),
       state = await h.begin();
     await h.service.close();
     const resumed = new ShopifyService(
       new ShopifyLedger(
-        new LocalShopifyStore(h.directory),
+        new MemoryShopifyStore(),
         "a".repeat(64),
         "test-app",
+        h.clock,
       ),
       h.provider,
       "test-app",
       h.clock,
     );
     services.push(resumed);
-    const install = await resumed.install(h.issued.cookie, h.installQuery());
-    expect(new URL(install.authorizationUrl).searchParams.get("state")).toBe(
-      state,
-    );
+    await expect(
+      resumed.install(h.issued.cookie, h.installQuery()),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      resumed.callback(
+        h.issued.cookie,
+        h.signed(state),
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      resumed.status(h.issued.cookie, h.issued.result.tabProof, "workspace"),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(h.exchange).not.toHaveBeenCalled();
+    const fresh = await resumed.session(h.issued.cookie, {
+      schemaVersion: 1,
+      workspaceId: "fresh",
+      createdAt: h.clock(),
+    });
+    expect(fresh.cookie).not.toBe(h.issued.cookie);
     expect(
-      (
-        await resumed.callback(
-          h.issued.cookie,
-          h.signed(state),
-          new AbortController().signal,
-        )
-      ).outcome,
-    ).toBe("connected");
-    expect(
-      (
-        await resumed.status(
-          h.issued.cookie,
-          h.issued.result.tabProof,
-          "workspace",
-        )
-      ).state,
-    ).toBe("connected");
+      (await resumed.status(fresh.cookie, fresh.result.tabProof, "fresh"))
+        .state,
+    ).toBe("disconnected");
   });
   it("holds the shop lease through refresh and operation settlement", async () => {
     const h = await setup();
