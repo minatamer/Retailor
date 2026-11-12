@@ -44,6 +44,35 @@ function draft(value: ReturnType<typeof input>) {
   };
 }
 describe("deliberate shared sample/upload live pipeline", () => {
+  it("accepts cold config beyond ten seconds without beginning paid work when unavailable", async () => {
+    vi.useFakeTimers();
+    try {
+      const proof = vi.fn();
+      let cancelled = false;
+      const io = vi.fn<typeof fetch>(async (_url, init) => {
+        init!.signal!.addEventListener(
+          "abort",
+          () => {
+            cancelled = true;
+          },
+          { once: true },
+        );
+        await new Promise((resolve) => setTimeout(resolve, 11000));
+        expect(cancelled).toBe(false);
+        return Response.json({ ...liveConfig(), paidEnabled: false });
+      });
+      const result = liveProcessor(proof, io).interpret(input());
+      const failure = expect(result).rejects.toMatchObject({
+        code: "UNAVAILABLE",
+      });
+      await vi.advanceTimersByTimeAsync(11000);
+      await failure;
+      expect(io).toHaveBeenCalledTimes(1);
+      expect(proof).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("does no admission on unavailable fake capability and returns an honest error", async () => {
     const io = vi.fn<typeof fetch>(async () =>
       Response.json({
