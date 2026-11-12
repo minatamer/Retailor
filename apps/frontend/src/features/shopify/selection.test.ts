@@ -29,10 +29,10 @@ const products = Array.from({ length: 15 }, (_, n) =>
 );
 const photos = new Set(products.flatMap((product) => product.imageIds));
 describe("Shopify garment selection", () => {
-  it("selects all up to the remaining lifetime allowance without changing products", () => {
+  it("selects the entire fifteen-product sample while respecting available active slots", () => {
     const before = structuredClone(products);
-    expect(exportSelection(products, new Set(), photos, 10)).toEqual(
-      products.slice(0, 10).map((product) => product.id),
+    expect(exportSelection(products, new Set(), photos, 20)).toEqual(
+      products.map((product) => product.id),
     );
     expect(exportSelection(products, new Set(), photos, 2)).toHaveLength(2);
     expect(exportSelection(products, new Set(), photos, 0)).toEqual([]);
