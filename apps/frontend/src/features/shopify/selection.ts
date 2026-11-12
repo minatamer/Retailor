@@ -1,6 +1,7 @@
+import { SHOPIFY_LIMITS } from "@retailor/contracts/shopify";
 import type { Product } from "@retailor/contracts/product";
 
-/** Only selectable garments enter a review; preserve catalogue order and the lifetime cap. */
+/** Only selectable garments enter a review; preserve catalogue order and the active export cap. */
 export function exportSelection(
   products: readonly Product[],
   tracked: ReadonlySet<string>,
@@ -19,6 +20,6 @@ export function exportSelection(
         product.variants.some((variant) => !variant.archived) &&
         (!requested || requested.has(product.id)),
     )
-    .slice(0, Math.max(0, Math.min(10, remaining)))
+    .slice(0, Math.max(0, Math.min(SHOPIFY_LIMITS.products, remaining)))
     .map((product) => product.id);
 }
