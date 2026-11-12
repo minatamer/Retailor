@@ -1,8 +1,61 @@
 import { describe, expect, it, vi } from "vitest";
-import { publicError } from "@retailor/contracts/api";
+import {
+  publicError,
+  API_ROUTES,
+  CapabilitiesSchema,
+} from "@retailor/contracts/api";
 import { shopifyRequester } from "./request";
 
 describe("fixed Shopify browser requests", () => {
+  it("waits through cold config and keeps the browser deadline outside the bridge budget", async () => {
+    vi.useFakeTimers();
+    try {
+      const capability = { available: false, reason: "not-implemented" };
+      const payload = CapabilitiesSchema.parse({
+        schemaVersion: 1,
+        mode: "fake",
+        paidEnabled: false,
+        vision: capability,
+        tailor: capability,
+        logos: capability,
+        eur: capability,
+        shopify: { available: true, reason: "ready" },
+      });
+      const fetcher = vi.fn<typeof fetch>(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5500));
+        return Response.json(payload);
+      });
+      const available = shopifyRequester(fetcher).available(
+        new AbortController().signal,
+      );
+      await vi.advanceTimersByTimeAsync(5500);
+      expect(await available).toBe(true);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      fetcher.mockImplementationOnce(
+        async (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init!.signal!.addEventListener(
+              "abort",
+              () => reject(new Error("cancelled")),
+              { once: true },
+            );
+          }),
+      );
+      const hanging = shopifyRequester(fetcher).available(
+        new AbortController().signal,
+      );
+      const failure = expect(hanging).rejects.toMatchObject({
+        code: "DEADLINE",
+      });
+      await vi.advanceTimersByTimeAsync(API_ROUTES.config.timeoutMs);
+      expect(fetcher.mock.calls[1]![1]!.signal!.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1000);
+      await failure;
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("rejects arbitrary destinations before HTTP and sends only the fixed private bridge with tab proof", async () => {
     const fetcher = vi.fn<typeof fetch>(async () =>
       Response.json({
@@ -84,7 +137,7 @@ describe("fixed Shopify browser requests", () => {
       const failure = expect(promise).rejects.toMatchObject({
         code: "DEADLINE",
       });
-      await vi.advanceTimersByTimeAsync(10000);
+      await vi.advanceTimersByTimeAsync(11000);
       await failure;
     } finally {
       vi.useRealTimers();
