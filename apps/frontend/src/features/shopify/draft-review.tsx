@@ -209,8 +209,9 @@ export function DraftReview({
               : " Only the reviewed fields and photos are shared."}
           </p>
           <p>
-            Cleanup is requested at demo end. Lost access can require manual
-            removal.
+            Remove exports with Disconnect and remove demo products before
+            leaving. Closing or resetting the demo does not remove them. A
+            server restart can require direct removal in Shopify.
           </p>
         </div>
       </div>
