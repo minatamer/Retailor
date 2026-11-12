@@ -1,5 +1,13 @@
 # Retailor release status
 
+[RTL-197](../tickets/RTL-197-full-collection-shopify-exports.md) completes local full-collection exports and reusable removal slots, with all six gates/912 tests passing and no actionable final review findings. [Actual evidence](../validation/RTL-197.md). Its validation is separate from RTL-196 and earlier images. No deployment or agent Shopify sign-in is authorized.
+
+## Local memory-only Shopify fix; deployment prohibited — 12 November 2026
+
+The latest owner instruction is **NO DEPLOYMENT AT ALL**, replacing earlier resumed-release permission. [RTL-196](../tickets/RTL-196-memory-only-shopify-and-cold-start.md) has completed the documented local implementation/validation: temporary backend-memory Shopify, zero databases/persistent Shopify storage, no scheduled/background cleanup, explicit targeted Remove/Disconnect, updated recovery/tour/docs and the confirmed config timeout fix. All six gates and906/906 tests pass; current native local testing remains owner-pending. [Actual evidence and gates](../validation/RTL-196.md), [future hosted instructions](SHOPIFY-HOSTED-RELEASE.md). No cloud/account/resource/image publication/traffic mutation. Earlier Shopify bucket/cleanup-identity/scheduler proposals are cancelled. Existing public services/domain remain unchanged; prior exact-image proof is historical after application inputs change and must not be relabelled as current.
+
+The owner will test current native local Connect/import/export after validation. That is separate from no-network tests and any later hosted acceptance. The two owner-filled secret versions already exist, but neither that confirmation nor earlier readiness records authorizes deployment now.
+
 ## Hosted Shopify release resumed —11November2026
 
 Subsequent owner-authorized minimal fix resolves the manual audit's two maintenance findings in the new local release images: Node24.22.3/APT2.6.2, with previous Perl/PCRE fixes preserved and the obsolete APT install removed. Only the Dockerfile base sections changed among348 application build inputs. [Actual fresh proof and validation](../validation/RTL-191.md#owner-authorized-minimal-security-fix--11-november-2026): Linux builds/runtime/guard/assets, nine native logos/photo sanitization, preflight source match and all six gates924/924 pass. This supersedes the older image-maintenance requirement below; hosted gates and public cutover remain pending, with the live deployment/domain unchanged.
