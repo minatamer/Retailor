@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SHOPIFY_LIMITS } from "@retailor/contracts/shopify";
 import { deny } from "../security/errors.js";
 import type { GraphqlPort, ProductContext } from "./product-provider.js";
 
@@ -21,7 +22,9 @@ const RemoteCollectionSchema = z.object({
   metafield: z.object({ value: z.string().max(64) }).nullable(),
   image: z.object({ id: z.string().max(100).nullable() }).nullable(),
   products: z.object({
-    nodes: z.array(z.object({ id: z.string().max(100) })).max(11),
+    nodes: z
+      .array(z.object({ id: z.string().max(100) }))
+      .max(SHOPIFY_LIMITS.products + 1),
     pageInfo: z.object({ hasNextPage: z.boolean() }),
   }),
 });
@@ -42,7 +45,7 @@ export interface CollectionProvider {
   remove(context: ProductContext, id: string): Promise<boolean>;
 }
 const fields = `id handle image { id } metafield(namespace:"$app:retailor_demo",key:"session_collection") { value }
-  products(first:11) { nodes { id } pageInfo { hasNextPage } }`;
+  products(first:${SHOPIFY_LIMITS.products + 1}) { nodes { id } pageInfo { hasNextPage } }`;
 const errors = z.array(z.object({ message: z.string().max(2000) })).max(64);
 const collectionLogo = Object.freeze({
   src: "https://tryretailor.com/apple-touch-icon.png",
@@ -98,7 +101,7 @@ export class LiveCollectionProvider implements CollectionProvider {
           handle: intent.handle,
           image: collectionLogo,
           descriptionHtml:
-            "<p>Temporary Retailor demo drafts. Removed when the demo ends.</p>",
+            "<p>Temporary Retailor demo drafts. Use Disconnect in Retailor to remove these products and this collection.</p>",
           metafields: [
             {
               namespace: "$app:retailor_demo",
