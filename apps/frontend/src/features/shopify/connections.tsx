@@ -1,8 +1,9 @@
 "use client";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ShopifyShopSchema,
+  SHOPIFY_LIMITS,
   ShopifyProductIdSchema,
 } from "@retailor/contracts/shopify";
 import { Button } from "../../components/ui/button";
@@ -23,7 +24,7 @@ const states = {
   connected: "Connected",
   writing: "Writing reviewed drafts",
   checking_outcome: "Checking outcome",
-  cleanup_pending: "Removal pending",
+  cleanup_pending: "Disconnected",
   cleaning: "Removing owned products",
   cleaned: "Disconnected",
   disconnecting: "Closing app access",
@@ -37,7 +38,7 @@ const outcomes = {
   media_processing: "Images still processing",
   ready: "Ready · draft verified",
   updating: "Updating reviewed fields",
-  removal_pending: "Removal pending",
+  removal_pending: "Removal incomplete",
   removed: "Removal verified",
   failed: "Not completed · review before retrying",
   needs_attention: "Needs attention · inspect in Shopify",
@@ -50,6 +51,7 @@ function adminLink(shop: string | null, id: string | null) {
 }
 export function Connections({ onboarding = false }: { onboarding?: boolean }) {
   const { controller, state, shopify } = useSession();
+  const removalStatus = useRef<HTMLDivElement>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [confirmation, setConfirmation] = useState<
     { kind: "remove"; id: string } | { kind: "disconnect" } | null
@@ -84,7 +86,12 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
     !!status?.shop &&
     !status.ended &&
     ["connected", "needs_attention"].includes(status.state);
-  const remaining = Math.max(0, 10 - (status?.createIntents ?? 0));
+  const canRetryRemoval = !!status?.ended && status.state !== "cleaned";
+  const canRestart = !status && shopify.available && !busy;
+  const remaining = Math.max(
+    0,
+    SHOPIFY_LIMITS.products - (status?.exportSlotsUsed ?? 0),
+  );
   const tracked = new Set(active.map((item) => item.sourceProductId));
   const selectedIds = exportSelection(
     local,
@@ -117,10 +124,10 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
         edited.
       </p>
       <p>
-        Retailor requests removal of its own exports and collection on
-        Disconnect, Reset or the original two-hour demo expiry. Lost access can
-        require manual removal. You can connect later in Owner workspace →
-        Connections.
+        Use Disconnect and remove demo products before leaving. Closing,
+        resetting or letting the demo expire does not remove Shopify products.
+        Connections live only in server memory; after a restart, earlier exports
+        may need to be deleted directly in Shopify.
       </p>
       {simulated && <p>Simulated connection data resets with the backend.</p>}
     </details>
@@ -219,12 +226,12 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
             export prices.
           </p>
         )}
-        {!status?.ended &&
+        {status &&
+          !status.ended &&
           !connected &&
-          (!status ||
-            ["disconnected", "authorizing", "needs_attention"].includes(
-              status.state,
-            )) && (
+          ["disconnected", "authorizing", "needs_attention"].includes(
+            status.state,
+          ) && (
             <div className={styles.connectForm}>
               <Button
                 disabled={!canConnect}
@@ -236,7 +243,13 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
             </div>
           )}
         {status?.ended && (
-          <div className={styles.removal} role="status" aria-live="polite">
+          <div
+            ref={removalStatus}
+            className={styles.removal}
+            role="status"
+            aria-live="polite"
+            tabIndex={-1}
+          >
             <span className={styles.removalIcon}>
               <Icon
                 name={status.state === "cleaned" ? "check" : "info"}
@@ -249,38 +262,36 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
                   ? status.exports.length
                     ? "Demo products removed"
                     : "Shopify disconnected"
-                  : status.state === "needs_attention"
-                    ? "Cleanup needs attention"
-                    : active.length
-                      ? `Removing ${active.length} demo ${active.length === 1 ? "product" : "products"}`
-                      : status.exports.length
-                        ? "Finishing removal"
-                        : "Closing Shopify app access"}
+                  : busy && status.state === "checking_outcome"
+                    ? "Removing demo products…"
+                    : "Shopify disconnected — removal incomplete"}
               </strong>
               <p>
                 {status.state === "cleaned"
                   ? status.exports.length
                     ? "Your Retailor exports and collection were removed, and app access is closed."
                     : "No demo products were created. Shopify app access is closed."
-                  : status.state === "needs_attention"
-                    ? active.length
-                      ? "Some exports could not be removed. Check the product links below in Shopify."
-                      : "No demo products remain to remove. Closing Shopify app access still needs attention."
+                  : busy && status.state === "checking_outcome"
+                    ? "Waiting for Shopify to confirm removal."
                     : active.length
-                      ? "You’re disconnected from Retailor. We’re removing its exports before closing Shopify app access."
-                      : "Finishing cleanup before closing Shopify app access."}
+                      ? "Some demo products remain. Retry removal below, or delete them directly in Shopify."
+                      : "Product removal is settled; closing Shopify app access still needs attention. Retry below or check Shopify Settings → Apps."}
               </p>
               {!shopify.verified && !busy && (
                 <p>
-                  Removal status is temporarily unavailable. Cleanup continues
-                  in the background.
+                  Removal status is unavailable. Nothing is being removed in the
+                  background; retry explicitly when ready.
                 </p>
               )}
             </div>
           </div>
         )}
         {!onboardingComplete &&
-          (canRefresh || canDisconnect || !onboarding) && (
+          (canRefresh ||
+            canDisconnect ||
+            canRetryRemoval ||
+            canRestart ||
+            !onboarding) && (
             <div
               className={onboarding ? styles.actions : styles.footer}
               data-tailor-target={onboarding ? undefined : "shopify-cleanup"}
@@ -304,15 +315,33 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
                   <Icon name="arrow" size={17} />
                 </Button>
               )}
+              {canRetryRemoval && (
+                <Button
+                  variant="primary"
+                  disabled={busy}
+                  onClick={async () => {
+                    await controller.disconnectShopify();
+                    removalStatus.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  Retry removal <Icon name="arrow" size={17} />
+                </Button>
+              )}
+              {canRestart && (
+                <Button
+                  variant="secondary"
+                  onClick={() => controller.askReset()}
+                >
+                  Start a fresh demo
+                </Button>
+              )}
               {!onboarding && demoDetails}
             </div>
           )}
         {!onboardingComplete && (
           <div className={styles.notice}>
             {shopify.busy && <LoadingState compact title={shopify.busy} />}
-            {shopify.notice && !status?.ended && (
-              <p role="status">{shopify.notice}</p>
-            )}
+            {shopify.notice && <p role="status">{shopify.notice}</p>}
             {shopify.reference && (
               <small>Request reference: {shopify.reference}</small>
             )}
@@ -331,201 +360,187 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
           </div>
         )}
       </section>
-      {!onboarding &&
-        (!status?.ended || status.state === "needs_attention") && (
-          <>
-            <section
-              className={styles.section}
-              aria-labelledby="shopify-exports"
-            >
-              <div
-                className={styles.header}
-                data-tailor-target="shopify-export"
-              >
-                <div>
-                  <span className={styles.eyebrow}>
-                    {status?.ended ? "Removal recovery" : "Explicit sharing"}
-                  </span>
-                  <h3 id="shopify-exports">
-                    {status?.ended
-                      ? active.length
-                        ? "Products still to remove"
-                        : "Cleanup recovery"
-                      : "Your Retailor products"}
-                  </h3>
-                </div>
-                {!status?.ended && (
-                  <span className={styles.fine}>
-                    {status?.createIntents ?? 0} / 10 lifetime export intents
-                  </span>
-                )}
+      {!onboarding && (!status?.ended || status.state !== "cleaned") && (
+        <>
+          <section className={styles.section} aria-labelledby="shopify-exports">
+            <div className={styles.header} data-tailor-target="shopify-export">
+              <div>
+                <span className={styles.eyebrow}>
+                  {status?.ended ? "Removal recovery" : "Explicit sharing"}
+                </span>
+                <h3 id="shopify-exports">
+                  {status?.ended
+                    ? active.length
+                      ? "Products still to remove"
+                      : "Cleanup recovery"
+                    : "Your Retailor products"}
+                </h3>
               </div>
               {!status?.ended && (
-                <p>
-                  Choose products to export with their photos to the Retailor
-                  collection in Shopify. You will review everything before
-                  creating drafts.
-                </p>
+                <span className={styles.fine}>
+                  {status?.exportSlotsUsed ?? 0} / {SHOPIFY_LIMITS.products}{" "}
+                  export slots used
+                </span>
               )}
-              {!!local.length && !status?.ended && (
-                <>
-                  <GarmentPicker
-                    products={local}
-                    tracked={tracked}
-                    remaining={remaining}
-                    enabled={canWrite}
-                    selected={selectedIds}
-                    onSelect={setSelected}
-                  />
-                  <Button
-                    disabled={
-                      !canWrite || !selectedIds.length || remaining === 0
-                    }
-                    onClick={() => controller.reviewShopify(selectedIds)}
-                  >
-                    Review draft export
-                  </Button>
-                </>
-              )}
-              {!status?.exports.length && (
-                <p className={styles.empty}>
-                  No products have been exported in this demo.
-                </p>
-              )}
-              <div className={styles.exports}>
-                {status?.exports
-                  .filter((item) => !status.ended || item.state !== "removed")
-                  .map((item) => {
-                    const source = local.find(
-                        (product) => product.id === item.sourceProductId,
-                      ),
-                      href = adminLink(status.shop, item.remoteId);
-                    return (
-                      <article className={styles.product} key={item.id}>
-                        <strong>
-                          {source?.title ??
-                            "Garment removed from the local collection"}
-                        </strong>
-                        <p>{outcomes[item.state]}</p>
-                        {item.state !== "removed" &&
-                          item.revision !== state.graph.revision && (
-                            <small>
-                              The local collection changed after this export.
-                              This draft keeps its last reviewed fields until an
-                              explicit Update.
-                            </small>
-                          )}
-                        {href && !simulated ? (
-                          <a
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                          >
-                            Open owned product in Shopify ↗
-                          </a>
-                        ) : item.remoteId ? (
+            </div>
+            {!status?.ended && (
+              <p>
+                Choose products to export with their photos to the Retailor
+                collection in Shopify. You will review everything before
+                creating drafts.
+              </p>
+            )}
+            {!!local.length && !status?.ended && (
+              <>
+                <GarmentPicker
+                  products={local}
+                  tracked={tracked}
+                  remaining={remaining}
+                  enabled={canWrite}
+                  selected={selectedIds}
+                  onSelect={setSelected}
+                />
+                <Button
+                  disabled={!canWrite || !selectedIds.length || remaining === 0}
+                  onClick={() => controller.reviewShopify(selectedIds)}
+                >
+                  Review draft export
+                </Button>
+              </>
+            )}
+            {!status?.exports.length && (
+              <p className={styles.empty}>
+                No products have been exported in this demo.
+              </p>
+            )}
+            <div className={styles.exports}>
+              {status?.exports
+                .filter((item) => !status.ended || item.state !== "removed")
+                .map((item) => {
+                  const source = local.find(
+                      (product) => product.id === item.sourceProductId,
+                    ),
+                    href = adminLink(status.shop, item.remoteId);
+                  return (
+                    <article className={styles.product} key={item.id}>
+                      <strong>
+                        {source?.title ??
+                          "Garment removed from the local collection"}
+                      </strong>
+                      <p>{outcomes[item.state]}</p>
+                      {item.state !== "removed" &&
+                        item.revision !== state.graph.revision && (
                           <small>
-                            Simulated product ·{" "}
-                            {item.remoteId.split("/").at(-1)}
-                          </small>
-                        ) : (
-                          <small>
-                            Uncertain exports remain tracked by their owned
-                            handle.
+                            The local collection changed after this export. This
+                            draft keeps its last reviewed fields until an
+                            explicit Update.
                           </small>
                         )}
-                        {item.state !== "removed" && !status.ended && (
-                          <div className={styles.actions}>
+                      {href && !simulated ? (
+                        <a
+                          href={href}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          Open owned product in Shopify ↗
+                        </a>
+                      ) : item.remoteId ? (
+                        <small>
+                          Simulated product · {item.remoteId.split("/").at(-1)}
+                        </small>
+                      ) : (
+                        <small>
+                          Uncertain exports remain tracked by their owned
+                          handle.
+                        </small>
+                      )}
+                      {item.state !== "removed" && !status.ended && (
+                        <div className={styles.actions}>
+                          <Button
+                            variant="secondary"
+                            disabled={busy || !connected}
+                            onClick={() =>
+                              void controller.checkShopify(item.id)
+                            }
+                          >
+                            Check result
+                          </Button>
+                          {source && (
                             <Button
                               variant="secondary"
-                              disabled={busy || !connected}
+                              disabled={
+                                !canWrite ||
+                                [
+                                  "removal_pending",
+                                  "preparing",
+                                  "creating",
+                                ].includes(item.state)
+                              }
                               onClick={() =>
-                                void controller.checkShopify(item.id)
+                                controller.reviewShopify([source.id], true)
                               }
                             >
-                              Check result
+                              Review update
                             </Button>
-                            {source && (
-                              <Button
-                                variant="secondary"
-                                disabled={
-                                  !canWrite ||
-                                  [
-                                    "removal_pending",
-                                    "preparing",
-                                    "creating",
-                                  ].includes(item.state)
-                                }
-                                onClick={() =>
-                                  controller.reviewShopify([source.id], true)
-                                }
-                              >
-                                Review update
-                              </Button>
-                            )}
-                            <Button
-                              variant="quiet"
-                              disabled={busy || !connected}
-                              onClick={() =>
-                                setConfirmation({ kind: "remove", id: item.id })
-                              }
-                            >
-                              Remove draft
-                            </Button>
-                          </div>
-                        )}
-                        {!source &&
-                          item.state !== "removed" &&
-                          !status.ended && (
-                            <p className={styles.fine}>
-                              Remove this exported draft explicitly, or keep it
-                              tracked for end-of-session cleanup.
-                            </p>
                           )}
-                      </article>
-                    );
-                  })}
-              </div>
-              {status?.state === "needs_attention" && (
-                <div className={styles.warning}>
-                  <strong>Manual cleanup may be required.</strong>
-                  <p>
-                    {status.ended && !active.length ? (
-                      "No demo products remain to remove. Check the Retailor app in Shopify Settings → Apps. App removal is not yet confirmed."
-                    ) : (
-                      <>
-                        Inspect the exact owned product links above in Shopify.
-                        If access was revoked, remove those demo products
-                        manually. Reconnecting this same unexpired demo may
-                        restore cleanup access; an ended session cannot export
-                        new products.
-                      </>
-                    )}
-                  </p>
-                  {status.ended && (
-                    <Button
-                      variant="secondary"
-                      disabled={!shopify.available || !shopify.verified || busy}
-                      onClick={() => void controller.connectShopify()}
-                    >
-                      Restore removal access
-                    </Button>
+                          <Button
+                            variant="quiet"
+                            disabled={busy || !connected}
+                            onClick={() =>
+                              setConfirmation({ kind: "remove", id: item.id })
+                            }
+                          >
+                            Remove draft
+                          </Button>
+                        </div>
+                      )}
+                      {!source && item.state !== "removed" && !status.ended && (
+                        <p className={styles.fine}>
+                          Remove this exported draft here, or use Disconnect and
+                          remove demo products before leaving.
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
+            </div>
+            {status?.state === "needs_attention" && (
+              <div className={styles.warning}>
+                <strong>Manual cleanup may be required.</strong>
+                <p>
+                  {status.ended && !active.length ? (
+                    "No demo products remain to remove. Check the Retailor app in Shopify Settings → Apps. App removal is not yet confirmed."
+                  ) : (
+                    <>
+                      Inspect the exact owned product links above in Shopify. If
+                      access was revoked, remove those demo products manually.
+                      Reconnecting this same unexpired demo may restore cleanup
+                      access; an ended session cannot export new products.
+                    </>
                   )}
-                  {status.exports
-                    .filter(
-                      (item) => !item.remoteId && item.state !== "removed",
-                    )
-                    .map((item) => (
-                      <p key={item.id}>
-                        Inspect demo handle: <code>{item.handle}</code>
-                      </p>
-                    ))}
-                </div>
-              )}
-            </section>
-            {!status?.ended && <CatalogueBrowser />}
-          </>
-        )}
+                </p>
+                {status.ended && (
+                  <Button
+                    variant="secondary"
+                    disabled={!shopify.available || !shopify.verified || busy}
+                    onClick={() => void controller.connectShopify()}
+                  >
+                    Restore removal access
+                  </Button>
+                )}
+                {status.exports
+                  .filter((item) => !item.remoteId && item.state !== "removed")
+                  .map((item) => (
+                    <p key={item.id}>
+                      Inspect demo handle: <code>{item.handle}</code>
+                    </p>
+                  ))}
+              </div>
+            )}
+          </section>
+          {!status?.ended && <CatalogueBrowser />}
+        </>
+      )}
       {shopify.consent && (
         <ReviewDialog
           title="Simulated Shopify consent"
@@ -599,7 +614,7 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
               onClick={() => void finish()}
             >
               {busy
-                ? "Requesting cleanup…"
+                ? "Removing demo products…"
                 : confirmation.kind === "remove"
                   ? "Remove owned draft"
                   : "Remove drafts and disconnect"}
