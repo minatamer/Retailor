@@ -1,12 +1,10 @@
 # Manual Linux release packet
 
-## Shopify local extension — 10 November2026
+## Current Shopify local fix — 12 November 2026
 
-RTL-162–166 add standalone Shopify auth/products, encrypted integration ownership, signed webhooks, private cleanup and optional onboarding/dashboard UI. [Current local evidence](../validation/RTL-166.md) supersedes older app fingerprints only where actual new proof exists; historical deployed revisions below are preserved. Use the [Shopify resource/native worksheet](SHOPIFY-RESOURCES.md) for the separately authorized integration bucket/key/job/Scheduler/log policy. The existing checkout-photo bucket and ordinary request-based web CPU cannot substitute for that private cleanup ownership/schedule. Native credentials/form, exact2026-10 semantics, separate-organization distribution and hosted acceptance remain pending. No push, deployment, public tunnel or app submission is performed by local verification.
+[RTL-196](../tickets/RTL-196-memory-only-shopify-and-cold-start.md) supersedes the earlier durable integration/worker plan. **NO DEPLOYMENT AT ALL.** Shopify uses temporary backend memory only: no database, persistent Shopify bucket/filesystem, scheduler, cleanup identity, CLI, timer or heartbeat. Explicit Remove/Disconnect verifies this connection's owned products/empty collection before app closure. Reset/close/expiry does not remove exports; restart forgets authority. Browser storefront state and existing Stripe resources stay unchanged. [Current behavior](SHOPIFY.md), [local test guide](SHOPIFY-LOCAL-SETUP.md), [future hosted fields](SHOPIFY-HOSTED-RELEASE.md), [actual current validation](../validation/RTL-196.md).
 
-Default preflight now selects `docs/validation/RTL-166/containers.json`; exact application-byte mismatch must still reject. A matching dirty local candidate proves packaging continuity only. Scanner login failure/current remaining dependency advisories must remain visible in the current record; neither a passing build nor historical scan clears them. Public/paid/Shopify publication acceptance is not opened by this packet.
-
-RTL-021 prepares local images and the commands below. **Nothing here authorizes publication, registry pushes, provisioning, IAM/DNS changes, resource purchases or paid requests.** Owner approval with exact project, region, identities, origin, candidate digests, spend envelope and accepted RTL-020 results is required before those actions. RTL-022 records the eventual hosted verdict. No cloud resource, domain or prior revision is assumed to exist.
+The20s config bridge/21s Shopify/catalogue browser deadlines replace the confirmed5s cold-start failure without retries or hosting changes. Source edits invalidate RTL-191's exact image/fingerprint acceptance. Existing preflight must continue rejecting that mismatch; historical proof is not current Linux/native/security acceptance. A new image build/proof and later owner release instruction are required before any eventual deployment. No deployment command in historical instructions below is authorization to run it now.
 
 ## Candidate construction and provenance
 
