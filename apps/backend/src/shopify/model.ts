@@ -30,7 +30,6 @@ export const BindingSchema = z.strictObject({
   createdAt: time,
   expiresAt: time,
   generation: z.number().int().min(1).max(1_000_000),
-  lifetimeCreates: z.number().int().min(0).max(10).default(0),
   connects: RateSchema,
   reads: RateSchema,
   pending: z
@@ -106,11 +105,6 @@ export const LedgerSchema = z.strictObject({
       }),
     )
     .max(2),
-  maintenance: z
-    .strictObject({ owner: ShopifyProofSchema, expiresAt: time })
-    .nullable()
-    .default(null),
-  lastSweepAt: time.default(0),
   deliveries: z
     .array(z.strictObject({ key: ShopifyProofSchema, expiresAt: time }))
     .max(256)
@@ -126,8 +120,6 @@ export function emptyLedger(): LedgerData {
     bindings: [],
     installations: [],
     dispatches: [],
-    maintenance: null,
-    lastSweepAt: 0,
     deliveries: [],
   };
 }
