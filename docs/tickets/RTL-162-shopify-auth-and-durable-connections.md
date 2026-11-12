@@ -1,5 +1,7 @@
 # RTL-162 — Shopify OAuth and durable session-bound connections
 
+**Superseded scope, 12 November 2026:** [RTL-196](RTL-196-memory-only-shopify-and-cold-start.md) replaces this ticket's durable SQLite/GCS storage, automatic expiry/reset cleanup, scheduler/heartbeat and restart-survival requirements with process-memory Shopify and explicit user removal. **NO DEPLOYMENT AT ALL.** The implementation/status/acceptance below describe historical scope; do not provision its storage/worker resources or treat it as current release authorization. Historical validation remains unchanged.
+
 ## Status, dependency and authority
 
 **Local auth/storage foundation implemented and validated — 10 November 2026.** The owner authorizes the RTL-162–166 execute/validate loop in AFK mode, leaving the Shopify form/credentials for later. [Actual evidence](../validation/RTL-162.md) records all six gates passing,710 tests/112 files and clean settled read-only review. The complete controller/onboarding consumer is integrated in RTL-165; no native/provider acceptance is inferred. Native Shopify account use, HTTPS/distribution and hosted IAM/logging remain pending. No stage/commit, form submission or irreversible distribution choice.
