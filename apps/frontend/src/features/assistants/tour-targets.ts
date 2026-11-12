@@ -44,7 +44,7 @@ const SHOPIFY_STEPS: readonly TourStep[] = [
     target: "shopify-cleanup",
     ownerView: "connections",
     title: "Keep your test store tidy",
-    text: "Disconnect and remove demo products asks to remove Retailor's exports and its owned empty collection, then disconnects. Reset and the original two-hour expiry also request cleanup. Existing Shopify products stay untouched. Lost access or an uncertain result can need manual removal; About this demo explains the details.",
+    text: "Use Disconnect and remove demo products before leaving to remove this session's exports and owned empty collection, then close app access. Closing, resetting or expiry does not remove Shopify products. Connections exist only in server memory; after a restart, earlier exports may need direct removal in Shopify. Existing store products stay untouched.",
   },
 ];
 export const TOUR_STEPS: Record<AssistantRole, readonly TourStep[]> = {
