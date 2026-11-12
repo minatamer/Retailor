@@ -24,10 +24,6 @@ import { ShopifyService } from "../shopify/service.js";
 import { ShopifyCatalogue } from "../shopify/catalogue.js";
 import { ShopifyCleanup } from "../shopify/cleanup.js";
 import { ShopifyWebhooks } from "../shopify/webhooks.js";
-import {
-  ShopifyMaintenance,
-  googleCleanupVerifier,
-} from "../shopify/maintenance.js";
 export interface Runtime {
   capabilities: Capabilities;
   ready: boolean;
@@ -42,7 +38,6 @@ export interface Runtime {
   shopifyCatalogue?: ShopifyCatalogue;
   shopifyCleanup?: ShopifyCleanup;
   shopifyWebhooks?: ShopifyWebhooks;
-  shopifyMaintenance?: ShopifyMaintenance;
 }
 export function composeRuntime(
   env: Environment,
@@ -98,9 +93,7 @@ export function composeRuntime(
   let shopifyCleanup: ShopifyCleanup | undefined;
   const shopifyCatalogue =
     shopify && shopifyConfig
-      ? new ShopifyCatalogue(shopify, shopifyConfig.products, {
-          beforeWrite: (signal) => shopifyCleanup!.beforeWrite(signal),
-        })
+      ? new ShopifyCatalogue(shopify, shopifyConfig.products)
       : undefined;
   if (shopify && shopifyCatalogue)
     shopifyCleanup = new ShopifyCleanup(shopify, shopifyCatalogue);
@@ -168,14 +161,6 @@ export function composeRuntime(
           shopifyCatalogue,
           shopifyCleanup,
           shopifyWebhooks: new ShopifyWebhooks(shopify, shopifyConfig.secret),
-          ...(env.APP_ENV === "production"
-            ? {
-                shopifyMaintenance: new ShopifyMaintenance(
-                  shopifyCleanup,
-                  googleCleanupVerifier(),
-                ),
-              }
-            : {}),
         }
       : {}),
     ...(checkout ? { checkout } : {}),
