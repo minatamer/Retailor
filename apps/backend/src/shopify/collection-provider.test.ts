@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { SHOPIFY_LIMITS } from "@retailor/contracts/shopify";
 import { LiveCollectionProvider } from "./collection-provider.js";
 import { LiveProductProvider } from "./product-provider.js";
-import type { ProductContext } from "./product-provider.js";
+import type { ProductContext, GraphqlPort } from "./product-provider.js";
 
 const intent = {
   marker: "a".repeat(64),
@@ -25,6 +26,27 @@ const context = (): ProductContext => ({
   admit: vi.fn(async () => {}),
 });
 describe("fixed collection and photo transport", () => {
+  it("accepts and requests every active collection member plus one foreign-content sentinel", async () => {
+    const complete = {
+      ...remote,
+      products: {
+        nodes: Array.from({ length: SHOPIFY_LIMITS.products + 1 }, (_, n) => ({
+          id: `gid://shopify/Product/${n + 1}`,
+        })),
+        pageInfo: { hasNextPage: false },
+      },
+    };
+    const graphql = vi.fn<GraphqlPort>(async () => ({
+      data: { collectionByIdentifier: complete },
+    }));
+    const provider = new LiveCollectionProvider(graphql);
+    const read = await provider.read(context(), { id: remote.id });
+    expect(read?.products.nodes).toHaveLength(SHOPIFY_LIMITS.products + 1);
+    expect(graphql.mock.calls[0]![2]).toContain(
+      `products(first:${SHOPIFY_LIMITS.products + 1})`,
+    );
+  });
+
   it("uses bounded read/create/delete operations, app ownership and shared admission without publishing", async () => {
     const graphql = vi
       .fn()
@@ -49,6 +71,8 @@ describe("fixed collection and photo transport", () => {
     expect(graphql.mock.calls[1]![3]).toMatchObject({
       collection: {
         title: "Retailor",
+        descriptionHtml:
+          "<p>Temporary Retailor demo drafts. Use Disconnect in Retailor to remove these products and this collection.</p>",
         handle: intent.handle,
         image: {
           src: "https://tryretailor.com/apple-touch-icon.png",
@@ -63,7 +87,9 @@ describe("fixed collection and photo transport", () => {
         ],
       },
     });
-    expect(graphql.mock.calls[0]![2]).toContain("products(first:11)");
+    expect(graphql.mock.calls[0]![2]).toContain(
+      `products(first:${SHOPIFY_LIMITS.products + 1})`,
+    );
     expect(JSON.stringify(graphql.mock.calls)).not.toMatch(
       /publishablePublish|ruleSet|productDelete/u,
     );
@@ -80,7 +106,9 @@ describe("fixed collection and photo transport", () => {
           collectionByIdentifier: {
             ...remote,
             products: {
-              nodes: Array(12).fill({ id: "gid://shopify/Product/1" }),
+              nodes: Array(SHOPIFY_LIMITS.products + 2).fill({
+                id: "gid://shopify/Product/1",
+              }),
               pageInfo: { hasNextPage: false },
             },
           },
