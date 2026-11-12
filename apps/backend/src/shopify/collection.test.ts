@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { shopifyFixture } from "../../../../test/fixtures/shopify.js";
 import { ShopifyCatalogue } from "./catalogue.js";
-import { ShopifyCleanup } from "./cleanup.js";
+import { SHOPIFY_LIMITS } from "@retailor/contracts/shopify";
+import { ShopifyCleanup, CLEANUP } from "./cleanup.js";
 import { InstallationSchema } from "./model.js";
 
 const open: Awaited<ReturnType<typeof shopifyFixture>>[] = [];
@@ -11,7 +12,6 @@ async function setup(isolateImages = false) {
   const catalogue = new ShopifyCatalogue(
       h.auth,
       h.provider,
-      undefined,
       // Logo tests exercise real ledger/provider coordination, not the native
       // decoder. Restrict this injected port to the fixed valid fixture bytes.
       isolateImages
@@ -265,6 +265,103 @@ describe("Retailor collection ownership and lifecycle", () => {
     expect(create).not.toHaveBeenCalled();
     expect(setImage).not.toHaveBeenCalled();
   });
+  it("exports all fifteen photo-bearing sample slots, then removes every product and the collection in one Disconnect", async () => {
+    const h = await setup(true);
+    for (let n = 0; n < 15; n++) {
+      const input = structuredClone(h.input);
+      input.product.id = `sample_${n}`;
+      expect((await h.send(input)).export.state).toBe("ready");
+    }
+    expect((await h.current()).products).toHaveLength(15);
+    const { remote } = await h.collection();
+    expect(remote.products.nodes).toHaveLength(15);
+    const collectionRead = vi.spyOn(h.provider.collections, "read");
+    const removeProducts = vi.spyOn(h.provider, "remove"),
+      removeCollection = vi.spyOn(h.provider.collections, "remove"),
+      uninstall = vi.spyOn(h.provider, "uninstall");
+    await h.end();
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
+    expect((await h.current()).state).toBe("cleaned");
+    expect((await h.current()).collection!.removed).toBe(true);
+    expect(removeProducts).toHaveBeenCalledTimes(15);
+    expect(removeCollection).toHaveBeenCalledTimes(1);
+    expect(Math.max(...removeProducts.mock.invocationCallOrder)).toBeLessThan(
+      removeCollection.mock.invocationCallOrder[0]!,
+    );
+    expect(removeCollection.mock.invocationCallOrder[0]).toBeLessThan(
+      uninstall.mock.invocationCallOrder[0]!,
+    );
+    expect(h.provider.snapshot(h.shop)).toEqual([]);
+    expect(await collectionRead.mock.results.at(-1)!.value).toBeNull();
+  });
+  it("reuses confirmed slots repeatedly without losing active mappings, then disconnects the maximum collection", async () => {
+    const h = await setup(true);
+    for (let n = 0; n < SHOPIFY_LIMITS.products; n++) {
+      const input = structuredClone(h.input);
+      input.product.id = `garment_${n}`;
+      await h.send(input);
+    }
+    for (let n = 0; n < 3; n++) {
+      const old = (await h.current()).products.find(
+        (row) => row.sourceProductId === "garment_0" && row.state !== "removed",
+      )!;
+      await h.cleanup.request(h.cookie, h.proof, "workspace", old.id);
+      await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
+      expect(
+        (await h.auth.status(h.cookie, h.proof, "workspace")).exportSlotsUsed,
+      ).toBe(SHOPIFY_LIMITS.products - 1);
+      const input = structuredClone(h.input);
+      input.product.id = "garment_0";
+      const next = await h.send(input);
+      expect(next.export.id).not.toBe(old.id);
+      expect((await h.current()).products).toHaveLength(
+        SHOPIFY_LIMITS.products,
+      );
+      expect(
+        (await h.current()).products.every((row) => row.state === "ready"),
+      ).toBe(true);
+    }
+    const collection = (await h.current()).collection!.remoteId!;
+    const sentinel = {
+      ...h.provider.snapshot(h.shop)[0]!,
+      id: "gid://shopify/Product/999999",
+      handle: "merchant-sentinel",
+      metafield: null,
+    };
+    h.provider.seed(h.shop, sentinel);
+    await h.end();
+    const result = await h.cleanup.sweep(
+      h.signal(),
+      h.cookie,
+      h.proof,
+      "workspace",
+    );
+    expect(result.calls).toBeLessThanOrEqual(CLEANUP.calls);
+    expect(result.calls).toBeGreaterThan(60);
+    expect((await h.current()).state).toBe("cleaned");
+    expect((await h.current()).collection).toMatchObject({
+      remoteId: collection,
+      removed: true,
+    });
+    expect(h.provider.snapshot(h.shop)).toEqual([sentinel]);
+  });
+  it("retains uncertain removal slots until the explicit retry verifies absence", async () => {
+    const h = await setup(true);
+    const first = await h.send();
+    const remove = vi.spyOn(h.provider, "remove").mockResolvedValueOnce(false);
+    await h.cleanup.request(h.cookie, h.proof, "workspace", first.export.id);
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
+    expect(
+      (await h.auth.status(h.cookie, h.proof, "workspace")).exportSlotsUsed,
+    ).toBe(1);
+    expect((await h.current()).products[0]!.state).toBe("removal_pending");
+    await h.cleanup.request(h.cookie, h.proof, "workspace", first.export.id);
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(
+      (await h.auth.status(h.cookie, h.proof, "workspace")).exportSlotsUsed,
+    ).toBe(0);
+  });
   it("joins multiple photo-bearing drafts to one collection and removes it before app access", async () => {
     const h = await setup(),
       create = vi.spyOn(h.provider.collections, "create");
@@ -297,7 +394,7 @@ describe("Retailor collection ownership and lifecycle", () => {
     const remove = vi.spyOn(h.provider.collections, "remove"),
       uninstall = vi.spyOn(h.provider, "uninstall");
     await h.end();
-    await h.cleanup.sweep(h.signal());
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
     expect((await h.current()).state).toBe("cleaned");
     expect((await h.current()).collection!.removed).toBe(true);
     expect(remove.mock.invocationCallOrder[0]).toBeLessThan(
@@ -333,7 +430,7 @@ describe("Retailor collection ownership and lifecycle", () => {
     expect(create).toHaveBeenCalledTimes(1);
     const uninstall = vi.spyOn(h.provider, "uninstall");
     await h.end();
-    await h.cleanup.sweep(h.signal());
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
     expect(uninstall).not.toHaveBeenCalled();
     expect((await h.current()).collection!.removed).toBe(false);
     expect((await h.current()).tokens).not.toBeNull();
@@ -355,7 +452,12 @@ describe("Retailor collection ownership and lifecycle", () => {
       code: "UPSTREAM_FAILED",
     });
     await rejected.end();
-    await rejected.cleanup.sweep(rejected.signal());
+    await rejected.cleanup.sweep(
+      rejected.signal(),
+      rejected.cookie,
+      rejected.proof,
+      "workspace",
+    );
     expect((await rejected.current()).state).toBe("cleaned");
   });
   it.each(["foreign marker", "foreign product", "more products"])(
@@ -381,7 +483,7 @@ describe("Retailor collection ownership and lifecycle", () => {
       const remove = vi.spyOn(h.provider.collections, "remove"),
         uninstall = vi.spyOn(h.provider, "uninstall");
       await h.end();
-      await h.cleanup.sweep(h.signal());
+      await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
       expect(remove).not.toHaveBeenCalled();
       expect(uninstall).not.toHaveBeenCalled();
       expect((await h.current()).collection!.removed).toBe(false);
@@ -417,10 +519,10 @@ describe("Retailor collection ownership and lifecycle", () => {
         throw new Error("lost delete");
       });
     await h.end();
-    await h.cleanup.sweep(h.signal());
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
     expect((await h.current()).state).toBe("needs_attention");
     h.advance(600000);
-    await h.cleanup.sweep(h.signal());
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
     expect((await h.current()).state).toBe("cleaned");
     expect(remove).toHaveBeenCalledTimes(1);
   });
@@ -430,7 +532,7 @@ describe("Retailor collection ownership and lifecycle", () => {
     delete legacy.collection;
     expect(InstallationSchema.parse(legacy).collection).toBeNull();
     await h.end();
-    await h.cleanup.sweep(h.signal());
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
     expect((await h.current()).state).toBe("cleaned");
   });
   it("can finish collection cleanup and uninstall on the final bounded maintenance attempt", async () => {
@@ -440,7 +542,7 @@ describe("Retailor collection ownership and lifecycle", () => {
       data.installations[0]!.maintenanceAttempts = 7;
     });
     await h.end();
-    await h.cleanup.sweep(h.signal());
+    await h.cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
     expect((await h.current()).state).toBe("cleaned");
     expect((await h.current()).maintenanceAttempts).toBe(8);
   });
