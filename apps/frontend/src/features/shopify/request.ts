@@ -52,7 +52,7 @@ export function shopifyRequester(fetcher: typeof fetch = fetch) {
       operation === "config" ? "config" : (`shopify/${operation}` as const);
     const policy = API_ROUTES[path],
       owner = new AbortController(),
-      timer = setTimeout(() => owner.abort(), policy.timeoutMs);
+      timer = setTimeout(() => owner.abort(), policy.timeoutMs + 1000);
     const combined = AbortSignal.any([signal, owner.signal]);
     try {
       const encoded = body ? JSON.stringify(body) : undefined;
