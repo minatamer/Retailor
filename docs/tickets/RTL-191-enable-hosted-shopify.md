@@ -1,6 +1,8 @@
 # RTL-191 — Enable hosted Shopify with preserved local development
 
-Status: **In progress under updated owner authority.** The owner resumes the existing-project release, authorizes empty Shopify secret entries and file-level commits, then explicitly holds deployment until confirming that secret values are filled. No deployment process starts before that confirmation. [Allocation](../commit-plans/RTL-191.md).
+**Superseded scope, 12 November 2026:** [RTL-196](RTL-196-memory-only-shopify-and-cold-start.md) replaces this ticket's durable SQLite/GCS storage, automatic expiry/reset cleanup, scheduler/heartbeat and restart-survival requirements with process-memory Shopify and explicit user removal. **NO DEPLOYMENT AT ALL.** The implementation/status/acceptance below describe historical scope; do not provision its storage/worker resources or treat it as current release authorization. Historical validation remains unchanged.
+
+Historical status (superseded): **In progress under earlier owner authority.** The owner resumed the existing-project release, authorized empty Shopify secret entries and file-level commits, then held deployment until confirming that secret values were filled. The later12November instruction is **NO DEPLOYMENT AT ALL** and RTL-196 replaces this ticket's remaining storage/cleanup delivery scope. [Historical allocation](../commit-plans/RTL-191.md).
 
 Follow [the readiness guide](../operations/SHOPIFY-HOSTED-READINESS.md), [existing resource bounds](../operations/SHOPIFY-RESOURCES.md), root instructions and the current release packet. The owner wants Shopify included in the eventual paid-mode deployment while keeping `https://tryretailor.com` and the existing local experience.
 
