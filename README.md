@@ -1,5 +1,7 @@
 <div align="center">
 
+Shopify export capacity: [RTL-197](docs/tickets/RTL-197-full-collection-shopify-exports.md) supports the whole active Retailor collection (20 slots, including all 15 samples). Verified deletion frees a slot. Disconnect removes all mapped drafts, then the owned empty collection, before closing app access. Native Shopify testing is owner-only; no deployment.
+
 # Retailor
 
 **Your clothing. A beautiful storefront. An insightful dashboard.**
@@ -75,7 +77,7 @@ For frontend hot reload with an already-running live backend, use `pnpm dev:fron
 
 ## Inside the demo
 
-**Shopify integration (locally verified; native test pending):** optional Connect/Skip after first design acceptance and Owner workspace → Connections provide standalone OAuth, read-only product browsing, reviewed draft exports with variants/photos/exact USD prices, explicit Update/Remove and cleanup on Disconnect/Reset/original expiry. Connecting creates nothing. Use an eligible Shopify test store; loss of access can require manual removal. Credentials/form, real Shopify API and outside-user/hosted installation still need verification. Try the clearly labelled, key-free [local simulation and setup guide](docs/operations/SHOPIFY.md); [portfolio/GitHub copy](docs/operations/SHOPIFY-PORTFOLIO.md) records what can be claimed now.
+**Shopify integration:** optional Shopify-owned store selection/OAuth during onboarding and Owner workspace -> Connections; collection/product browsing, photo-bearing clothing import and reviewed draft exports/updates with variants, images and exact USD prices. Connecting creates nothing. Shopify connections and exact export mappings use temporary backend memory only; no database or scheduled cleanup. Use **Disconnect and remove demo products** before leaving: closing/reset/expiry does not delete exports, and a server restart may require direct Shopify removal. [Current local setup/test](docs/operations/SHOPIFY-LOCAL-SETUP.md), [actual RTL-196 validation](docs/validation/RTL-196.md) and [portfolio wording](docs/operations/SHOPIFY-PORTFOLIO.md) distinguish automated evidence from pending native current-flow/outside-user/hosted checks. No deployment is currently authorized.
 
 - **Photos:** twenty supplied sample images have recorded provenance. Each deliberate public sample draft requires fresh live recognition; fake development uses explicit fixtures. Photo recognition can need grouping corrections during review.
 - **Branding:** a wordmark is the default. Optional logos use bundled fonts and three authored local compositions in every app mode, with spelling review and all-page preview before selection. See the [logo policy](docs/engineering/LOGOS.md).
