@@ -5,7 +5,11 @@ import { LedgerSchema, emptyLedger } from "./model.js";
 import type { LedgerData } from "./model.js";
 import type { ShopifyStore } from "./storage.js";
 
-/** One bounded transaction at a time locally; storage CAS fences other replicas. */
+// Lazy memory expiry does no provider work. The original two-hour session is
+// followed by at most24h for explicit removal in this same server process.
+export const SHOPIFY_MEMORY_RECOVERY_MS = 86_400_000;
+
+/** Bounded process-local transactions; no persistence or replica coordination. */
 export class ShopifyLedger {
   private busy = false;
   private waiters: {
@@ -19,6 +23,7 @@ export class ShopifyLedger {
     readonly store: ShopifyStore,
     key: string,
     appId: string,
+    private readonly clock: () => number = Date.now,
   ) {
     if (!/^[a-f0-9]{64}$/u.test(key) || !appId) deny("UNAVAILABLE", 503);
     this.key = Buffer.from(key, "hex");
@@ -48,6 +53,29 @@ export class ShopifyLedger {
     } catch {
       return deny("UNAVAILABLE", 503);
     }
+  }
+  private prune(data: LedgerData) {
+    const now = this.clock();
+    const before =
+      data.installations.length + data.bindings.length + data.deliveries.length;
+    data.installations = data.installations.filter((item) => {
+      const active = item.lease !== null && item.lease.expiresAt > now;
+      if (!data.bindings.some((binding) => binding.id === item.bindingId))
+        return active;
+      return item.expiresAt + SHOPIFY_MEMORY_RECOVERY_MS > now || active;
+    });
+    data.bindings = data.bindings.filter(
+      (item) =>
+        item.expiresAt + SHOPIFY_MEMORY_RECOVERY_MS > now ||
+        data.installations.some(
+          (installation) => installation.bindingId === item.id,
+        ),
+    );
+    data.deliveries = data.deliveries.filter((item) => item.expiresAt > now);
+    return (
+      before !==
+      data.installations.length + data.bindings.length + data.deliveries.length
+    );
   }
   private encode(data: LedgerData) {
     const plain = Buffer.from(JSON.stringify(LedgerSchema.parse(data)));
@@ -88,11 +116,12 @@ export class ShopifyLedger {
   async transact<T>(change: (data: LedgerData) => T): Promise<T> {
     await this.acquire();
     try {
-      // Only a confirmed conditional-write conflict replays this synchronous,
-      // side-effect-free transform. Never retry HTTP or uncertain storage writes.
+      // A confirmed in-process CAS conflict may replay only this synchronous
+      // side-effect-free transform. Never retry provider HTTP.
       for (let attempt = 0; attempt < 3; attempt++) {
         const snapshot = await this.store.read(),
           data = this.decode(snapshot.bytes);
+        this.prune(data);
         const result = change(data);
         if (result instanceof Promise) return deny("INVALID_INPUT", 400);
         try {
@@ -115,7 +144,11 @@ export class ShopifyLedger {
   async inspect<T>(read: (data: LedgerData) => T): Promise<T> {
     await this.acquire();
     try {
-      return read(this.decode((await this.store.read()).bytes));
+      const snapshot = await this.store.read(),
+        data = this.decode(snapshot.bytes);
+      if (this.prune(data))
+        await this.store.replace(snapshot.version, this.encode(data));
+      return read(data);
     } finally {
       this.release();
     }
@@ -124,6 +157,7 @@ export class ShopifyLedger {
     await this.acquire();
     try {
       await this.store.close();
+      this.key.fill(0);
     } finally {
       this.release();
     }
