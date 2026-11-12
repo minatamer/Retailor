@@ -467,7 +467,7 @@ function WorkspaceDialog() {
           ? "You have changed this look. Discard the preview to leave, or keep editing. Your accepted storefront and commerce records are preserved."
           : dialog === "rebuild"
             ? "This replaces existing synthetic activity with a new scenario identity. Your accepted look and photos are kept."
-            : "This clears this workspace’s saved metadata, owned photos and local records. Other tabs and repositories are preserved."}
+            : "This clears this workspace’s saved metadata, owned photos and local records. Shopify exports stay in Shopify; use Disconnect and remove demo products first if you want them removed. Other tabs and repositories are preserved."}
       </p>
       <div>
         <Button variant="secondary" onClick={() => controller.closeDialog()}>
