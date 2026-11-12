@@ -3,7 +3,7 @@ import request from "supertest";
 import { parseEnvironment } from "./environment.js";
 import { composeRuntime } from "../runtime/compose.js";
 import { createApp } from "../http/app.js";
-import { GcsShopifyStore, LocalShopifyStore } from "../shopify/storage.js";
+import { MemoryShopifyStore } from "../shopify/storage.js";
 import { configuredShopify } from "./shopify.js";
 import { SHOPIFY_APP, SHOPIFY_HOSTED } from "./shopify-app.js";
 import type { Environment } from "./environment.js";
@@ -119,14 +119,6 @@ describe("inert Shopify runtime configuration", () => {
   });
   it.each([
     { env: {}, app: appConfig },
-    {
-      env: credentials,
-      app: { ...appConfig, storageProject: "incomplete-project" },
-    },
-    {
-      env: credentials,
-      app: { ...appConfig, storageBucket: "incomplete-bucket" },
-    },
     { env: credentials, app: { ...appConfig, clientId: "" } },
     { env: credentials, app: { ...appConfig, clientId: "app&redirect=evil" } },
     {
@@ -134,22 +126,10 @@ describe("inert Shopify runtime configuration", () => {
       app: { ...appConfig, clientId: "https://evil.example" },
     },
     { env: { ...credentials, SHOPIFY_ENCRYPTION_KEY: "bad" }, app: appConfig },
-    {
-      env: credentials,
-      app: {
-        ...appConfig,
-        storageProject: "test-project",
-        storageBucket: "retailor-511714-checkout-photos",
-      },
-    },
     { env: credentials, app: { ...appConfig, clientId: "a".repeat(201) } },
-    {
-      env: credentials,
-      app: { ...appConfig, storageProject: "a".repeat(101) },
-    },
-    { env: credentials, app: { ...appConfig, storageBucket: "a".repeat(201) } },
+    { env: credentials, app: { ...appConfig, storageBucket: "obsolete" } },
   ])(
-    "keeps missing or unsafe prerequisites unavailable without changing fake/paid defaults",
+    "refuses incomplete/unsafe app credentials without a fixture fallback",
     ({ env, app }) => {
       const runtime = runtimeWith(parseEnvironment(env), app);
       expect(runtime.shopify).toBeUndefined();
@@ -158,95 +138,47 @@ describe("inert Shopify runtime configuration", () => {
       expect(fetch).not.toHaveBeenCalled();
     },
   );
-  it("constructs configured local/hosted adapters without opening state, resolving credentials or calling providers from health/config", async () => {
-    const local = vi.spyOn(LocalShopifyStore.prototype, "read"),
-      gcs = vi.spyOn(GcsShopifyStore.prototype, "read");
-    for (const [env, configuredApp] of [
-      [credentials, appConfig],
-      [
-        credentials,
-        {
-          ...appConfig,
-          storageProject: "test-project",
-          storageBucket: "test-integration-bucket",
-        },
-      ],
-    ] as const) {
-      const runtime = runtimeWith(parseEnvironment(env), configuredApp);
+  it("constructs live local and production memory-only connections without opening state or dispatching from health/config", async () => {
+    const read = vi.spyOn(MemoryShopifyStore.prototype, "read");
+    for (const production of [false, true]) {
+      const env = parseEnvironment({
+        ...credentials,
+        ...(production
+          ? {
+              APP_ENV: "production",
+              FAKE_MODE: "false",
+              FRONTEND_ORIGIN: SHOPIFY_HOSTED.origin,
+            }
+          : {}),
+      });
+      const runtime = production
+        ? composeRuntime(env, () => "req_config")
+        : runtimeWith(env);
       expect(runtime.shopify).toBeDefined();
-      expect(runtime.capabilities.shopify.available).toBe(true);
-      const app = createApp(runtime);
+      expect(runtime.shopify?.ledger.store).toBeInstanceOf(MemoryShopifyStore);
+      expect(runtime.shopify?.provider.simulated).toBe(false);
+      const app = createApp(runtime, () => {});
       expect((await request(app).get("/v1/health")).status).toBe(200);
       const config = await request(app).get("/v1/config");
-      expect(config.status).toBe(200);
+      expect(config.body.shopify.available).toBe(true);
       expect(JSON.stringify(config.body)).not.toContain("test-only-secret");
-      await runtime.shopify!.close();
+      expect(read).not.toHaveBeenCalled();
+      expect(
+        (
+          await request(app)
+            .post("/internal/shopify/cleanup")
+            .set("Origin", env.FRONTEND_ORIGIN)
+        ).status,
+      ).toBe(404);
+      await runtime.shopify?.close();
     }
-    expect(local).not.toHaveBeenCalled();
-    expect(gcs).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
-  });
-  it("does not accept process-local persistence in production", () => {
-    const runtime = runtimeWith(
-      parseEnvironment({
-        ...credentials,
-        APP_ENV: "production",
-        FAKE_MODE: "false",
-        FRONTEND_ORIGIN: "https://retailor.example",
-      }),
-    );
-    expect(runtime.shopify).toBeUndefined();
-    expect(fetch).not.toHaveBeenCalled();
-  });
-  it("rejects foreign production identity, origin and storage even when credentials are present", () => {
-    const gcs = vi.spyOn(GcsShopifyStore.prototype, "read");
-    const configured = configuredShopify(
-      parseEnvironment({
-        ...credentials,
-        APP_ENV: "production",
-        FAKE_MODE: "false",
-        FRONTEND_ORIGIN: "https://retailor.example",
-      }),
-      {
-        ...appConfig,
-        storageProject: "test-project",
-        storageBucket: "test-integration-bucket",
-      },
-    );
-    expect(configured).toBeUndefined();
-    expect(gcs).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
-  });
-  it("constructs the owner-selected shared production app with only the dedicated cloud ledger and inert maintenance", async () => {
-    const local = vi.spyOn(LocalShopifyStore.prototype, "read"),
-      gcs = vi.spyOn(GcsShopifyStore.prototype, "read"),
-      env = parseEnvironment({
-        ...credentials,
-        APP_ENV: "production",
-        FAKE_MODE: "false",
-        FRONTEND_ORIGIN: SHOPIFY_HOSTED.origin,
-      }),
-      configured = configuredShopify(env),
-      runtime = runtimeWith(env, SHOPIFY_HOSTED);
-    expect(configured?.appId).toBe(SHOPIFY_APP.clientId);
-    expect(runtime.shopify).toBeDefined();
-    expect(runtime.shopifyMaintenance).toBeDefined();
-    const app = createApp(runtime);
-    expect((await request(app).get("/v1/health")).status).toBe(200);
-    expect((await request(app).get("/v1/config")).body.shopify.available).toBe(
-      true,
-    );
-    expect(local).not.toHaveBeenCalled();
-    expect(gcs).not.toHaveBeenCalled();
-    expect(fetch).not.toHaveBeenCalled();
-    await configured?.ledger.close();
-    await runtime.shopify?.close();
   });
   it.each([
     { SHOPIFY_CLIENT_SECRET: "" },
     { SHOPIFY_ENCRYPTION_KEY: "" },
     { FRONTEND_ORIGIN: "https://foreign.example" },
-  ])("keeps incomplete production unavailable: %j", (override) => {
+  ])("keeps incomplete/foreign production unavailable: %j", (override) => {
     expect(
       configuredShopify(
         parseEnvironment({
@@ -259,5 +191,18 @@ describe("inert Shopify runtime configuration", () => {
       ),
     ).toBeUndefined();
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it("does not substitute another production app identity", () => {
+    expect(
+      configuredShopify(
+        parseEnvironment({
+          ...credentials,
+          APP_ENV: "production",
+          FAKE_MODE: "false",
+          FRONTEND_ORIGIN: SHOPIFY_HOSTED.origin,
+        }),
+        appConfig,
+      ),
+    ).toBeUndefined();
   });
 });
