@@ -1,5 +1,7 @@
 # RTL-164 — Remove owned Shopify products on disconnect and expiry
 
+**Superseded scope, 12 November 2026:** [RTL-196](RTL-196-memory-only-shopify-and-cold-start.md) replaces this ticket's durable SQLite/GCS storage, automatic expiry/reset cleanup, scheduler/heartbeat and restart-survival requirements with process-memory Shopify and explicit user removal. **NO DEPLOYMENT AT ALL.** The implementation/status/acceptance below describe historical scope; do not provision its storage/worker resources or treat it as current release authorization. Historical validation remains unchanged.
+
 ## Status, dependency and authority
 
 **Locally implemented and validated — 10 November 2026; native/hosted checks pending.** All six gates pass,747 tests/116 files. Settled read-only review has no actionable local findings after three independently reproduced fixes. [Progress/evidence](../validation/RTL-164.md) records actual coverage and limits. The browser consumer is integrated in RTL-165. Native writes, real uninstall, public tunnels and hosted storage/scheduler/IAM changes remain separate; no scheduler is provisioned merely by implementing its entry point.
