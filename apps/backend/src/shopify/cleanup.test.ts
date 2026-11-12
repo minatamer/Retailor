@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
 import { shopifyFixture } from "../../../../test/fixtures/shopify.js";
 import { ShopifyCatalogue } from "./catalogue.js";
+import { SHOPIFY_LIMITS } from "@retailor/contracts/shopify";
 import { ShopifyCleanup, CLEANUP } from "./cleanup.js";
 import { ShopifyWebhooks } from "./webhooks.js";
 import { ShopifyRateLimit } from "./rate-limit.js";
@@ -11,11 +12,9 @@ import { createApp } from "../http/app.js";
 import { composeRuntime } from "../runtime/compose.js";
 import { parseEnvironment } from "../config/environment.js";
 import { ShopifyService } from "./service.js";
-import { ShopifyLedger } from "./ledger.js";
-import { LocalShopifyStore } from "./storage.js";
+import { ShopifyLedger, SHOPIFY_MEMORY_RECOVERY_MS } from "./ledger.js";
+import { MemoryShopifyStore } from "./storage.js";
 import { ShopifyAccessRejected } from "./provider.js";
-import { startShopifyCleanup } from "./runner.js";
-import { ShopifyMaintenance } from "./maintenance.js";
 
 const open: Awaited<ReturnType<typeof shopifyFixture>>[] = [];
 async function setup() {
@@ -27,7 +26,7 @@ async function setup() {
   const send = () =>
     catalogue.export(h.cookie, h.proof, h.input, false, h.signal());
   const end = () => cleanup.request(h.cookie, h.proof, "workspace");
-  const sweep = () => cleanup.sweep(h.signal());
+  const sweep = () => cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace");
   const current = () => h.ledger.inspect((data) => data.installations[0]!);
   const webhook = async (
     topic = "app/uninstalled",
@@ -55,89 +54,56 @@ async function setup() {
   };
 }
 
-it("wakes only after a valid durable request, leaves repeated cleaned requests idle, and reports ended cleanup states", async () => {
+it("requires the matching cookie, tab proof and workspace for manual removal", async () => {
   const h = await setup();
-  let observed: Promise<unknown> | undefined;
-  const wake = vi.fn(() => {
-    observed = h.current();
-  });
-  const detach = h.cleanup.onRequested(wake);
-  expect(() => h.cleanup.onRequested(() => {})).toThrow();
+  await h.send();
+  const remove = vi.spyOn(h.provider, "remove");
   await expect(
     h.cleanup.request(h.cookie, "b".repeat(64), "workspace"),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
   await expect(
-    h.cleanup.request(h.cookie, h.proof, "foreign"),
+    h.cleanup.sweep(h.signal(), h.cookie, h.proof, "foreign"),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
-  expect(wake).not.toHaveBeenCalled();
-  expect((await h.auth.status(h.cookie, h.proof, "workspace")).ended).toBe(
-    false,
-  );
-  const ended = await h.end();
-  expect(ended.ended).toBe(true);
-  expect(ended.state).toBe("cleanup_pending");
-  expect(await observed).toMatchObject({
-    state: "cleanup_pending",
-    endedAt: h.clock(),
-  });
-  expect(wake).toHaveBeenCalledTimes(1);
-  await h.ledger.transact((data) => {
-    data.installations[0]!.state = "needs_attention";
-  });
-  expect(await h.auth.status(h.cookie, h.proof, "workspace")).toMatchObject({
-    ended: true,
-    state: "needs_attention",
-  });
-  await h.sweep();
-  const cleaned = await h.auth.status(h.cookie, h.proof, "workspace");
-  expect(cleaned).toMatchObject({ ended: true, state: "cleaned" });
-  await h.end();
-  expect(wake).toHaveBeenCalledTimes(1);
-  detach();
-  const replacement = h.cleanup.onRequested(() => {});
-  replacement();
+  expect(remove).not.toHaveBeenCalled();
+  expect((await h.current()).endedAt).toBeNull();
 });
 
-it("starts local cleanup on Disconnect without advancing the minute timer or keeping the browser open", async () => {
-  const h = await setup();
-  const completed: (() => void)[] = [];
-  const initial = new Promise<void>((resolve) => completed.push(resolve));
-  const settled = new Promise<void>((resolve) => completed.push(resolve));
-  const diagnostic = vi.fn(() => completed.shift()?.());
-  const stop = startShopifyCleanup(h.cleanup, diagnostic);
-  try {
-    await initial;
-    await h.end();
-    // request() acknowledges the fence, not a remote result. Wait for worker
-    // completion through its existing diagnostic port, with no extra sweep.
-    await settled;
-  } finally {
-    await stop();
-  }
-  expect((await h.current()).state).toBe("cleaned");
-});
 afterEach(async () => {
   await Promise.all(open.splice(0).map((h) => h.close()));
 });
 
-describe("durable Shopify cleanup", () => {
+describe("explicit process-memory Shopify removal", () => {
+  it("retries an ordinary transient removal failure only on the next explicit request, without an obsolete worker delay", async () => {
+    const h = await setup();
+    await h.send();
+    const remove = vi
+      .spyOn(h.provider, "remove")
+      .mockRejectedValueOnce(new Error("temporary failure"));
+    await h.end();
+    await h.sweep();
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect((await h.current()).state).toBe("cleanup_pending");
+    await h.end();
+    await h.sweep();
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect((await h.current()).state).toBe("cleaned");
+    expect(h.provider.snapshot(h.shop)).toHaveLength(0);
+  });
   it.each(["disconnect", "end"] as const)(
-    "runs a request-owned hosted first pass only for explicit disconnect, not %s reset semantics",
+    "only %s's explicit Disconnect variant removes remote products",
     async (operation) => {
       const h = await setup();
       await h.send();
-      const sweep = vi.spyOn(h.cleanup, "sweep"),
-        app = createApp({
-          ...composeRuntime(parseEnvironment({}), () => "req_hosted_cleanup"),
+      const remove = vi.spyOn(h.provider, "remove");
+      const app = createApp(
+        {
+          ...composeRuntime(parseEnvironment({}), () => "req_manual"),
           shopify: h.auth,
           shopifyCatalogue: h.catalogue,
           shopifyCleanup: h.cleanup,
-          shopifyMaintenance: new ShopifyMaintenance(
-            h.cleanup,
-            async () => true,
-            vi.fn(),
-          ),
-        });
+        },
+        () => {},
+      );
       const response = await request(app)
         .post(`/v1/shopify/${operation}`)
         .set("Origin", "http://127.0.0.1:4310")
@@ -145,15 +111,18 @@ describe("durable Shopify cleanup", () => {
         .set("x-retailor-shopify-tab", h.proof)
         .send({ schemaVersion: 1, workspaceId: "workspace" });
       expect(response.status).toBe(200);
-      expect(response.body.ended).toBe(true);
-      expect(response.body.state).toBe(
-        operation === "disconnect" ? "cleaned" : "cleanup_pending",
+      expect(response.body).toMatchObject({
+        ended: true,
+        state: operation === "disconnect" ? "cleaned" : "disconnected",
+      });
+      expect(remove).toHaveBeenCalledTimes(operation === "disconnect" ? 1 : 0);
+      expect(h.provider.snapshot(h.shop)).toHaveLength(
+        operation === "disconnect" ? 0 : 1,
       );
-      expect(sweep).toHaveBeenCalledTimes(operation === "disconnect" ? 1 : 0);
-      const installation = await h.current();
-      expect(installation.products[0]?.state).toBe(
-        operation === "disconnect" ? "removed" : "ready",
-      );
+      if (operation === "end")
+        expect(await h.ledger.inspect((data) => data.installations)).toEqual(
+          [],
+        );
     },
   );
   it("retains truthful disconnected progress if the hosted first pass fails", async () => {
@@ -167,11 +136,6 @@ describe("durable Shopify cleanup", () => {
       shopify: h.auth,
       shopifyCatalogue: h.catalogue,
       shopifyCleanup: h.cleanup,
-      shopifyMaintenance: new ShopifyMaintenance(
-        h.cleanup,
-        async () => true,
-        vi.fn(),
-      ),
     });
     const response = await request(app)
       .post("/v1/shopify/disconnect")
@@ -189,12 +153,14 @@ describe("durable Shopify cleanup", () => {
     );
     expect((await h.current()).products[0]?.state).toBe("ready");
   });
-  it("never acquires durable maintenance authority for an already cancelled sweep", async () => {
+  it("does no work for an already cancelled removal request", async () => {
     const h = await setup(),
       owner = new AbortController();
     owner.abort();
-    await expect(h.cleanup.sweep(owner.signal)).rejects.toThrow();
-    expect(await h.ledger.inspect((data) => data.maintenance)).toBeNull();
+    await expect(
+      h.cleanup.sweep(owner.signal, h.cookie, h.proof, "workspace"),
+    ).rejects.toThrow();
+    expect((await h.current()).lease).toBeNull();
   });
   it.each(["reset", "expire", "unknown"] as const)(
     "reclaims only a never-dispatched authorization reservation after %s",
@@ -323,10 +289,11 @@ describe("durable Shopify cleanup", () => {
     expect((await h.current()).state).toBe("needs_attention");
     expect(h.provider.snapshot(h.shop)).toHaveLength(1);
   });
-  it("does not persist a rotated credential returned after the hard cleanup deadline", async () => {
+  it("does not retain rotated credentials returned after memory expiry", async () => {
     const h = await setup();
     await h.end();
-    h.advance(CLEANUP.credentialMs - 1);
+    const deadline = (await h.current()).expiresAt + SHOPIFY_MEMORY_RECOVERY_MS;
+    h.advance(deadline - h.clock() - 1);
     vi.spyOn(h.provider, "refresh").mockImplementationOnce(
       async (_shop, tokens) => {
         h.advance(1);
@@ -339,10 +306,16 @@ describe("durable Shopify cleanup", () => {
     );
     const work = vi.fn();
     await expect(
-      h.auth.withMaintenance(h.shop, h.signal(), () => {}, work),
+      h.auth.withRemoval(
+        h.shop,
+        h.signal(),
+        () => {},
+        work,
+        (await h.current()).bindingId,
+      ),
     ).rejects.toMatchObject({ code: "STALE" });
     expect(work).not.toHaveBeenCalled();
-    expect((await h.current()).tokens).toBeNull();
+    expect(await h.ledger.inspect((data) => data.installations)).toEqual([]);
   });
   it("caps uncertain uninstall reconciliation without replaying the mutation", async () => {
     const h = await setup();
@@ -367,7 +340,10 @@ describe("durable Shopify cleanup", () => {
     await h.end();
     await h.sweep();
     await h.ledger.transact((data) => {
-      data.installations[0]!.calls = { start: h.clock(), count: 119 };
+      data.installations[0]!.calls = {
+        start: h.clock(),
+        count: SHOPIFY_LIMITS.userCallsPerHour - 1,
+      };
     });
     const connect = await h.begin();
     const exchange = vi.spyOn(h.provider, "exchange");
@@ -410,9 +386,9 @@ describe("durable Shopify cleanup", () => {
     expect(result.outcome).toBe("needs_attention");
     expect((await h.current()).shopId).toBe("gid://shopify/Shop/1");
   });
-  it("keeps the workspace lifetime create cap after verified disconnect and reconnect", async () => {
+  it("releases every occupied slot after verified disconnect and reconnect", async () => {
     const h = await setup();
-    for (let n = 0; n < 10; n++) {
+    for (let n = 0; n < 15; n++) {
       const input = structuredClone(h.input);
       input.product.id = `tee_${n}`;
       await h.catalogue.export(h.cookie, h.proof, input, false, h.signal());
@@ -431,79 +407,47 @@ describe("durable Shopify cleanup", () => {
       h.signal(),
     );
     const extra = structuredClone(h.input);
-    extra.product.id = "eleventh";
+    extra.product.id = "after_reconnect";
     const create = vi.spyOn(h.provider, "create");
-    await expect(
-      h.catalogue.export(h.cookie, h.proof, extra, false, h.signal()),
-    ).rejects.toMatchObject({ code: "BUSY" });
-    expect(create).not.toHaveBeenCalled();
+    expect(
+      (await h.auth.status(h.cookie, h.proof, "workspace")).exportSlotsUsed,
+    ).toBe(0);
+    expect(
+      (await h.catalogue.export(h.cookie, h.proof, extra, false, h.signal()))
+        .export.state,
+    ).toBe("ready");
+    expect(create).toHaveBeenCalledTimes(1);
   }, 15000);
-  it("stops at forty actual provider calls and retains remaining products for a later sweep", async () => {
+  it("removes only the requesting connection, leaves other ended sessions untouched and stays within its call cap", async () => {
     const h = await setup();
     await h.send();
     await h.end();
-    const template = await h.current(),
-      product = h.provider.snapshot(h.shop)[0]!;
-    const binding = await h.ledger.inspect((data) => data.bindings[0]!);
-    for (let shopIndex = 0; shopIndex < 3; shopIndex++) {
-      const shop =
-        shopIndex === 0 ? h.shop : `store-${shopIndex}.myshopify.com`;
-      const tokens =
-        shopIndex === 0
-          ? template.tokens!
-          : await h.provider.exchange(shop, "fixture_code", h.signal());
-      const installation = structuredClone(template);
-      // Legacy installations isolate the pre-existing forty-call product budget.
-      // Collection lifecycle and its shared admission are covered separately.
-      installation.collection = null;
-      installation.shop = shop;
-      installation.tokens = tokens;
-      installation.bindingId = String(shopIndex + 1).repeat(64);
-      installation.products = Array.from({ length: 10 }, (_, n) => {
-        const row = structuredClone(template.products[0]!);
-        row.id = (shopIndex * 10 + n + 1).toString(16).padStart(64, "0");
-        row.marker = row.id;
-        row.handle = `retailor-demo-${row.marker}`;
-        row.remoteId = `gid://shopify/Product/${shopIndex * 10 + n + 100}`;
-        h.provider.seed(shop, {
-          ...product,
-          id: row.remoteId,
-          handle: row.handle,
-          metafield: { value: row.marker },
-        });
-        return row;
+    const before = await h.current();
+    await h.ledger.transact((data) => {
+      const other = structuredClone(before);
+      other.shop = "other.myshopify.com";
+      other.bindingId = "e".repeat(64);
+      data.installations.push(other);
+      data.bindings.push({
+        ...data.bindings[0]!,
+        id: other.bindingId,
+        shop: other.shop,
+        workspaceId: "foreign_workspace",
       });
-      await h.ledger.transact((data) => {
-        if (shopIndex === 0) {
-          data.installations = [];
-          data.bindings = [];
-        }
-        data.installations.push(installation);
-        data.bindings.push({
-          ...binding,
-          id: installation.bindingId,
-          shop,
-          workspaceId: `workspace_${shopIndex}`,
-        });
-      });
-    }
-    const remove = vi.spyOn(h.provider, "remove"),
-      uninstall = vi.spyOn(h.provider, "uninstall");
+    });
     const result = await h.sweep();
-    expect(result.calls).toBe(40);
-    expect(remove).toHaveBeenCalledTimes(13);
-    expect(uninstall).toHaveBeenCalledTimes(1);
+    expect(result.calls).toBeLessThanOrEqual(CLEANUP.calls);
+    expect(result.visited).toBe(1);
+    expect((await h.current()).state).toBe("cleaned");
     expect(
       await h.ledger.inspect(
-        (data) =>
-          data.installations
-            .flatMap((item) => item.products)
-            .filter((item) => item.state !== "removed").length,
+        (data) => data.installations[1]?.products[0]?.state,
       ),
-    ).toBe(17);
-    expect(h.provider.snapshot("store-2.myshopify.com")).toHaveLength(10);
+    ).toBe("ready");
+    expect(
+      await h.ledger.inspect((data) => data.installations[1]?.tokens),
+    ).not.toBeNull();
   });
-
   it("aborts an outstanding provider operation at the fifty-five second sweep deadline", async () => {
     const h = await setup();
     await h.send();
@@ -536,35 +480,41 @@ describe("durable Shopify cleanup", () => {
       vi.useRealTimers();
     }
   });
-  it("loads persisted ownership in a new service and cleans after backend restart", async () => {
+  it("loses removal authority after restart and leaves earlier exports in Shopify", async () => {
     const h = await setup();
     await h.send();
     await h.auth.close();
-    h.advance(7_200_000);
     const auth = new ShopifyService(
       new ShopifyLedger(
-        new LocalShopifyStore(h.directory),
+        new MemoryShopifyStore(),
         "f".repeat(64),
         "fixture-app",
+        h.clock,
       ),
       h.provider,
       "fixture-app",
       h.clock,
     );
     try {
-      const catalogue = new ShopifyCatalogue(auth, h.provider);
-      const cleanup = new ShopifyCleanup(auth, catalogue);
-      await cleanup.sweep(h.signal());
-      expect(h.provider.snapshot(h.shop)).toHaveLength(0);
-      expect(
-        await auth.ledger.inspect((data) => data.installations[0]?.state),
-      ).toBe("cleaned");
+      const cleanup = new ShopifyCleanup(
+        auth,
+        new ShopifyCatalogue(auth, h.provider),
+      );
+      await expect(
+        cleanup.request(h.cookie, h.proof, "workspace"),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        cleanup.sweep(h.signal(), h.cookie, h.proof, "workspace"),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect(h.provider.snapshot(h.shop)).toHaveLength(1);
+      expect(await auth.ledger.inspect((data) => data.installations)).toEqual(
+        [],
+      );
     } finally {
       await auth.close();
     }
   });
-
-  it("prevents two live runner instances from deleting or uninstalling concurrently", async () => {
+  it("prevents two simultaneous manual requests from deleting or uninstalling concurrently", async () => {
     const h = await setup();
     await h.send();
     await h.end();
@@ -585,7 +535,9 @@ describe("durable Shopify cleanup", () => {
     const first = h.sweep();
     await waiting;
     const other = new ShopifyCleanup(h.auth, h.catalogue);
-    expect((await other.sweep(h.signal())).claimed).toBe(false);
+    expect(
+      (await other.sweep(h.signal(), h.cookie, h.proof, "workspace")).calls,
+    ).toBe(0);
     release();
     await first;
     expect(remove).toHaveBeenCalledTimes(1);
@@ -635,20 +587,24 @@ describe("durable Shopify cleanup", () => {
     await empty.sweep();
     expect((await empty.current()).state).toBe("cleaned");
   });
-  it("discovers original expiry with no browser request and bounds retention", async () => {
+  it("expires authorization and lazily forgets retained memory without remote cleanup", async () => {
     const h = await setup();
     await h.send();
-    const expiresAt = h.clock() + 7_200_000;
-    h.advance(7_200_000);
-    await h.sweep();
-    expect((await h.current()).endedAt).toBe(expiresAt);
-    expect((await h.current()).state).toBe("cleaned");
-    h.advance(CLEANUP.metadataMs - 1);
-    await h.sweep();
-    expect(await h.ledger.inspect((data) => data.installations.length)).toBe(1);
-    h.advance(1);
-    await h.sweep();
+    const remove = vi.spyOn(h.provider, "remove"),
+      uninstall = vi.spyOn(h.provider, "uninstall");
+    h.advance(7200000);
+    await expect(
+      h.auth.status(h.cookie, h.proof, "workspace"),
+    ).rejects.toMatchObject({ code: "STALE" });
+    expect(h.provider.snapshot(h.shop)).toHaveLength(1);
+    h.advance(SHOPIFY_MEMORY_RECOVERY_MS);
     expect(await h.ledger.inspect((data) => data.installations)).toEqual([]);
+    expect(await h.ledger.inspect((data) => data.bindings)).toEqual([]);
+    // Lazy reads actually discard expired encrypted memory, even if the clock moves back.
+    h.advance(-SHOPIFY_MEMORY_RECOVERY_MS);
+    expect(await h.ledger.inspect((data) => data.installations)).toEqual([]);
+    expect(remove).not.toHaveBeenCalled();
+    expect(uninstall).not.toHaveBeenCalled();
   });
   it("records late creates after end and cleans them after the foreground lease releases", async () => {
     const h = await setup(),
@@ -687,14 +643,14 @@ describe("durable Shopify cleanup", () => {
     expect(remove).toHaveBeenCalledTimes(8);
     expect((await h.current()).state).toBe("needs_attention");
     h.advance(
-      (await h.current()).endedAt! + CLEANUP.credentialMs - 1 - h.clock(),
+      (await h.current()).expiresAt +
+        SHOPIFY_MEMORY_RECOVERY_MS -
+        1 -
+        h.clock(),
     );
-    await h.sweep();
     expect((await h.current()).tokens).not.toBeNull();
     h.advance(1);
-    await h.sweep();
-    expect((await h.current()).tokens).toBeNull();
-    expect((await h.current()).state).toBe("needs_attention");
+    expect(await h.ledger.inspect((data) => data.installations)).toEqual([]);
   });
   it("does not blindly replay an unknown uninstall", async () => {
     const h = await setup();
@@ -709,29 +665,12 @@ describe("durable Shopify cleanup", () => {
     expect((await h.current()).uninstallDispatched).toBe(true);
     expect((await h.current()).state).toBe("needs_attention");
   });
-  it("requires a fresh private-runner heartbeat for native writes", async () => {
+  it("exports with the live boundary selected without a worker heartbeat", async () => {
     const h = await setup();
-    await expect(h.cleanup.beforeWrite(h.signal())).rejects.toMatchObject({
-      code: "UNAVAILABLE",
-    });
-    await h.sweep();
-    await h.cleanup.beforeWrite(h.signal());
+    Object.defineProperty(h.provider, "simulated", { value: false });
     h.advance(120001);
-    await expect(h.cleanup.beforeWrite(h.signal())).rejects.toMatchObject({
-      code: "UNAVAILABLE",
-    });
-  });
-  it("serializes two sweep instances and recovers an expired worker claim", async () => {
-    const h = await setup();
-    await h.ledger.transact((data) => {
-      data.maintenance = {
-        owner: "a".repeat(64),
-        expiresAt: h.clock() + 75000,
-      };
-    });
-    expect((await h.sweep()).claimed).toBe(false);
-    h.advance(75001);
-    expect((await h.sweep()).claimed).toBe(true);
+    expect((await h.send()).export.state).toBe("ready");
+    expect(h.provider.snapshot(h.shop)).toHaveLength(1);
   });
 });
 
@@ -858,7 +797,7 @@ describe("signed lifecycle and privacy deliveries", () => {
       .set("x-retailor-shopify-tab", h.proof)
       .send({ schemaVersion: 1, workspaceId: "workspace" });
     expect(ended.status).toBe(200);
-    expect(ended.body.state).toBe("cleanup_pending");
+    expect(ended.body.state).toBe("cleaned");
   });
   it("rejects invalid/raw-modified/oversized signatures and prevents topic/header substitution", async () => {
     const h = await setup();
@@ -906,7 +845,6 @@ describe("signed lifecycle and privacy deliveries", () => {
       shop_id: 1,
       shop_domain: h.shop,
     });
-    await h.sweep();
     expect(await h.ledger.inspect((data) => data.installations)).toEqual([]);
   });
 });
