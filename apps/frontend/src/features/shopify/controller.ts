@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   ShopifyProofSchema,
   ShopifyStatusSchema,
+  SHOPIFY_LIMITS,
 } from "@retailor/contracts/shopify";
 import type {
   ShopifyStatus,
@@ -190,7 +191,10 @@ export class ShopifyController {
       if (this.current(owner, generation))
         this.failure(
           error,
-          "Connection could not be verified. Your collection is safe; continue without Shopify or try again.",
+          error instanceof ApiRequestError &&
+            (error.code === "FORBIDDEN" || error.code === "STALE")
+            ? "This Shopify connection is no longer available. Start a fresh demo to reconnect. Earlier exports may still be in Shopify."
+            : "Connection could not be verified. Your collection is safe; continue without Shopify or try again.",
         );
     } finally {
       this.bootstrapping = false;
@@ -287,13 +291,40 @@ export class ShopifyController {
       this.view.status?.ended
         ? "Checking product removal…"
         : "Checking connection…",
-      async (signal, proof) =>
-        this.setStatus(
-          await this.port.status(this.context.workspaceId, proof, signal),
-          signal,
-        ),
+      async (signal, proof) => {
+        try {
+          this.setStatus(
+            await this.port.status(this.context.workspaceId, proof, signal),
+            signal,
+          );
+        } catch (error) {
+          if (!(
+            error instanceof ApiRequestError &&
+            (error.code === "FORBIDDEN" || error.code === "STALE")
+          ))
+            throw error;
+          this.cancelImport();
+          this.proof = undefined;
+          try {
+            this.storage?.removeItem(SHOPIFY_TAB_KEY);
+          } catch {
+            /* An old proof grants no authority. */
+          }
+          this.update({
+            verified: false,
+            status: null,
+            catalogue: null,
+            collections: null,
+            review: null,
+          });
+          this.failure(
+            error,
+            "This Shopify connection is no longer available. Start a fresh demo to reconnect. Earlier exports may still be in Shopify.",
+          );
+        }
+      },
       this.view.status?.ended
-        ? "Removal status could not be checked. Cleanup continues in the background."
+        ? "Removal status could not be checked. Retry removal, or check your products in Shopify."
         : "Connection status could not be checked. Try again shortly.",
       true,
     );
@@ -577,7 +608,7 @@ export class ShopifyController {
       this.view.status?.state !== "connected" ||
       this.view.status.currency !== "USD" ||
       !products.length ||
-      products.length > 10
+      products.length > SHOPIFY_LIMITS.products
     )
       return;
     if (this.poll) clearTimeout(this.poll);
@@ -617,14 +648,17 @@ export class ShopifyController {
     const status = this.view.status;
     if (!status || signal.aborted) return;
     const exports = [
-      ...status.exports.filter((item) => item.id !== result.id),
+      ...status.exports.filter(
+        (item) => item.id !== result.id && item.state !== "removed",
+      ),
       result,
-    ].slice(-10);
+    ].slice(-SHOPIFY_LIMITS.products);
     this.setStatus(
       {
         ...status,
         exports,
-        createIntents: Math.max(status.createIntents, exports.length),
+        exportSlotsUsed: exports.filter((item) => item.state !== "removed")
+          .length,
         productCount: exports.filter(
           (item) => item.remoteId && item.state !== "removed",
         ).length,
@@ -670,7 +704,7 @@ export class ShopifyController {
               "Reviewed products were submitted. Check each result below; only Ready confirms fields and images.",
           });
       },
-      "A write outcome may be unknown. Refresh and check its result before another Export or Update; completed items remain tracked for cleanup.",
+      "A write outcome may be unknown. Refresh and check its result before another Export or Update; completed items remain available for explicit removal.",
       true,
     );
   }
@@ -703,13 +737,13 @@ export class ShopifyController {
       if (!signal.aborted)
         this.update({
           notice:
-            "Draft removal requested. Its result updates automatically while Connections is open.",
+            "Check the draft’s removal result below. If it still needs removal, retry explicitly.",
         });
     });
   }
   disconnect() {
     return this.run(
-      "Requesting cleanup and disconnect…",
+      "Removing demo products and disconnecting…",
       async (signal, proof) => {
         if (this.view.status)
           this.update({
@@ -726,7 +760,7 @@ export class ShopifyController {
           });
         this.polls = 0;
       },
-      "Disconnect is not confirmed. Check status or retry Disconnect. Original session expiry remains the cleanup backstop.",
+      "Disconnect is not confirmed. Check status or retry removal. Leaving or resetting the demo does not remove Shopify products.",
     );
   }
   invalidate() {
@@ -798,7 +832,7 @@ export class ShopifyController {
       this.view.review ||
       this.view.consent ||
       this.view.importReview ||
-      (this.view.verified && this.view.status?.state === "cleaned") ||
+      this.view.status?.ended ||
       this.polls >= 12
     )
       return;
@@ -809,10 +843,7 @@ export class ShopifyController {
         this.polls++;
         void this.refresh();
       },
-      Math.max(
-        this.view.status?.ended && this.polls < 6 ? 5000 : 90000,
-        this.blockedUntil - this.clock(),
-      ),
+      Math.max(90000, this.blockedUntil - this.clock()),
     );
   }
   private cancel() {
@@ -847,7 +878,7 @@ export class ShopifyController {
           }),
         ]);
       } catch {
-        /* Original durable expiry remains the browser-independent backstop. */
+        /* Local detachment must finish even if the server cannot be reached. */
       } finally {
         if (timer) clearTimeout(timer);
         owner.abort();
