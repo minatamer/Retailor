@@ -73,13 +73,13 @@ export const API_ROUTES = {
     method: "POST",
     bodyLimit: 2048,
     responseLimit: 8192,
-    timeoutMs: 10000,
+    timeoutMs: 65000,
   },
   "shopify/disconnect": {
     method: "POST",
     bodyLimit: 2048,
     responseLimit: 8192,
-    timeoutMs: 10000,
+    timeoutMs: 65000,
   },
   "shopify/end": {
     method: "POST",
@@ -185,7 +185,12 @@ export const API_ROUTES = {
   },
   health: { method: "GET", bodyLimit: 0, responseLimit: 8192, timeoutMs: 5000 },
   ready: { method: "GET", bodyLimit: 0, responseLimit: 8192, timeoutMs: 5000 },
-  config: { method: "GET", bodyLimit: 0, responseLimit: 8192, timeoutMs: 5000 },
+  config: {
+    method: "GET",
+    bodyLimit: 0,
+    responseLimit: 8192,
+    timeoutMs: 20000,
+  },
   sample: {
     method: "GET",
     bodyLimit: 0,
