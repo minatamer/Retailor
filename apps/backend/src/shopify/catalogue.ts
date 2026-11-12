@@ -47,9 +47,6 @@ const decimal = (cents: number) =>
   `${Math.floor(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
 const sort = (values: string[]) =>
   values.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
-export interface ProductCleanupPort {
-  beforeWrite(signal: AbortSignal): Promise<void>;
-}
 export function exportSummary(intent: ProductIntent): ShopifyExportSummary {
   return ShopifyExportSummarySchema.parse({
     id: intent.id,
@@ -267,7 +264,6 @@ export class ShopifyCatalogue {
   constructor(
     readonly auth: ShopifyService,
     readonly provider: ProductProvider,
-    readonly cleanup: ProductCleanupPort | undefined = undefined,
     private readonly sanitize: typeof prepareProviderImages = prepareProviderImages,
   ) {}
   private context(
@@ -277,11 +273,6 @@ export class ShopifyCatalogue {
     scope: ShopifyScope,
   ): ProductContext {
     return { shop, access, signal, admit: () => scope.admit() };
-  }
-  private async writes(signal: AbortSignal) {
-    if (!this.cleanup && !this.auth.provider.simulated)
-      return deny("UNAVAILABLE", 503);
-    await this.cleanup?.beforeWrite(signal);
   }
   private async identity(
     installation: Installation,
@@ -474,7 +465,7 @@ export class ShopifyCatalogue {
     update: boolean,
     signal: AbortSignal,
   ) {
-    await this.writes(signal);
+    signal.throwIfAborted();
     const wire = wireProduct(input.product),
       photos = input.product.imageIds.map((id) =>
         input.photos.find((photo) => photo.image.id === id),
@@ -517,7 +508,7 @@ export class ShopifyCatalogue {
             })),
             photoDigest = digest(imageKeys),
             source = sourceDigest(wire, imageKeys);
-          const prepared = await scope.update((shop, binding) => {
+          const prepared = await scope.update((shop) => {
             const previous = [...shop.products]
               .reverse()
               .find(
@@ -556,13 +547,13 @@ export class ShopifyCatalogue {
               return { intent: structuredClone(previous), existing: true };
             }
             if (update) return deny("NOT_FOUND", 404);
-            if (
-              Math.max(binding.lifetimeCreates, shop.products.length) >=
-              SHOPIFY_LIMITS.products
-            )
+            // Reuse capacity only after verified absence. Uncertain outcomes stay
+            // tracked; compact confirmed removals before admitting a new intent.
+            shop.products = shop.products.filter(
+              (item) => item.state !== "removed",
+            );
+            if (shop.products.length >= SHOPIFY_LIMITS.products)
               return deny("BUSY", 429);
-            binding.lifetimeCreates =
-              Math.max(binding.lifetimeCreates, shop.products.length) + 1;
             const id = randomBytes(32).toString("hex"),
               marker = randomBytes(32).toString("hex"),
               now = this.auth.clock();
