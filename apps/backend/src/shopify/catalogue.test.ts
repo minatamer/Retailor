@@ -5,7 +5,10 @@ import request from "supertest";
 import { createApp } from "../http/app.js";
 import { composeRuntime } from "../runtime/compose.js";
 import { parseEnvironment } from "../config/environment.js";
-import { ShopifyExportInputSchema } from "@retailor/contracts/shopify";
+import {
+  SHOPIFY_LIMITS,
+  ShopifyExportInputSchema,
+} from "@retailor/contracts/shopify";
 
 type Harness = Awaited<ReturnType<typeof shopifyFixture>>;
 const open: Harness[] = [];
@@ -142,7 +145,7 @@ describe("owned Shopify draft products", () => {
     expect(h.provider.snapshot(h.shop)).toHaveLength(102);
   });
 
-  it("counts removed intents toward the lifetime cap and removes only the ledger-owned product", async () => {
+  it("frees a verified removed slot, fills the active collection and preserves foreign products", async () => {
     const h = await setup();
     await h.send();
     const template = h.provider.snapshot(h.shop)[0]!;
@@ -178,13 +181,19 @@ describe("owned Shopify draft products", () => {
     expect(h.provider.snapshot(h.shop).map((p) => p.id)).toEqual([
       "gid://shopify/Product/9999",
     ]);
-    for (let n = 1; n < 10; n++) {
+    for (let n = 0; n < SHOPIFY_LIMITS.products; n++) {
       const input = structuredClone(h.input);
       input.product.id = `tee_${n}`;
       await h.send(input);
     }
+    expect(
+      (await h.auth.status(h.cookie, h.proof, "workspace")).exportSlotsUsed,
+    ).toBe(SHOPIFY_LIMITS.products);
+    expect(
+      await h.ledger.inspect((data) => data.installations[0]!.products.length),
+    ).toBe(SHOPIFY_LIMITS.products);
     const extra = structuredClone(h.input);
-    extra.product.id = "eleventh";
+    extra.product.id = "overflow";
     const create = vi.spyOn(h.provider, "create");
     await expect(h.send(extra)).rejects.toMatchObject({ code: "BUSY" });
     expect(create).not.toHaveBeenCalled();
@@ -344,12 +353,12 @@ describe("owned Shopify draft products", () => {
     expect(h.provider.snapshot(h.shop)).toHaveLength(0);
   });
 
-  it("keeps live writes unavailable until cleanup is composed", async () => {
+  it("allows an authenticated reviewed live-boundary export without a scheduled cleanup dependency", async () => {
     const h = await setup();
     Object.defineProperty(h.provider, "simulated", { value: false });
     const create = vi.spyOn(h.provider, "create");
-    await expect(h.send()).rejects.toMatchObject({ code: "UNAVAILABLE" });
-    expect(create).not.toHaveBeenCalled();
+    expect((await h.send()).export.state).toBe("ready");
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it("enforces original expiry before a provider write and retains a late remote ID", async () => {
