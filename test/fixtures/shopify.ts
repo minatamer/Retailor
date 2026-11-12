@@ -1,12 +1,9 @@
 import { createHash, createHmac } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
 import { ProductSchema } from "@retailor/contracts/product";
 import { ShopifyExportInputSchema } from "@retailor/contracts/shopify";
 import { FixtureShopify } from "../../apps/backend/src/shopify/fixture.js";
 import { ShopifyLedger } from "../../apps/backend/src/shopify/ledger.js";
-import { LocalShopifyStore } from "../../apps/backend/src/shopify/storage.js";
+import { MemoryShopifyStore } from "../../apps/backend/src/shopify/storage.js";
 import { ShopifyService } from "../../apps/backend/src/shopify/service.js";
 
 export async function shopifyFixture() {
@@ -14,12 +11,12 @@ export async function shopifyFixture() {
   const clock = () => now,
     shop = "retailor-fixture.myshopify.com",
     secret = "fixture-test-only";
-  const directory = await mkdtemp(join(tmpdir(), "retailor-shopify-"));
   const provider = new FixtureShopify(secret, clock),
     ledger = new ShopifyLedger(
-      new LocalShopifyStore(directory),
+      new MemoryShopifyStore(),
       "f".repeat(64),
       "fixture-app",
+      clock,
     );
   const auth = new ShopifyService(ledger, provider, "fixture-app", clock);
   const session = await auth.session(undefined, {
@@ -108,7 +105,6 @@ export async function shopifyFixture() {
     photos: [{ image, base64: bytes.toString("base64") }],
   });
   return {
-    directory,
     begin,
     auth,
     ledger,
@@ -123,13 +119,6 @@ export async function shopifyFixture() {
       now += milliseconds;
     },
     signal: () => new AbortController().signal,
-    close: async () => {
-      await auth.close();
-      if (
-        !resolve(directory).startsWith(resolve(tmpdir(), "retailor-shopify-"))
-      )
-        throw new Error("Unexpected fixture directory");
-      await rm(directory, { recursive: true, force: true });
-    },
+    close: () => auth.close(),
   };
 }
