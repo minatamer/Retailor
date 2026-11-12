@@ -1,3 +1,4 @@
+import { SHOPIFY_LIMITS } from "@retailor/contracts/shopify";
 import {
   CHECKOUT_LIMITS,
   CheckoutControlSchema,
@@ -797,7 +798,7 @@ export class SessionController {
     if (
       !this.canManageShopify() ||
       !ids.length ||
-      ids.length > 10 ||
+      ids.length > SHOPIFY_LIMITS.products ||
       new Set(ids).size !== ids.length
     )
       return;
