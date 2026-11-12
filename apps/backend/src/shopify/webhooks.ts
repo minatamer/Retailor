@@ -93,6 +93,19 @@ export class ShopifyWebhooks {
         topic === "customers/redact"
       )
         return;
+      if (
+        topic === "shop/redact" &&
+        !installation.tokens &&
+        !installation.lease
+      ) {
+        data.installations = data.installations.filter(
+          (item) => item !== installation,
+        );
+        data.bindings = data.bindings.filter(
+          (item) => item.id !== installation.bindingId,
+        );
+        return;
+      }
       if (installation.state === "cleaned" && !installation.tokens) {
         if (topic === "shop/redact") {
           data.installations = data.installations.filter(
@@ -117,7 +130,7 @@ export class ShopifyWebhooks {
       if (binding) binding.generation++;
     });
     // Customer/order records and webhook payloads are never retained. Acknowledge
-    // durably without HTTP, refresh, uninstall or destructive assumptions.
+    // in memory without HTTP, refresh, uninstall or destructive assumptions.
     return { schemaVersion: 1 as const, accepted: true as const };
   }
 }
