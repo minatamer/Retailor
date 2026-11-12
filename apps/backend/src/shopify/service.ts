@@ -11,7 +11,7 @@ import { deny } from "../security/errors.js";
 import { equalHex, ShopifyAccessRejected } from "./provider.js";
 import type { ShopifyProvider } from "./provider.js";
 import type { Binding, Installation, LedgerData, Tokens } from "./model.js";
-import type { ShopifyLedger } from "./ledger.js";
+import { SHOPIFY_MEMORY_RECOVERY_MS, type ShopifyLedger } from "./ledger.js";
 
 export const SHOPIFY_COOKIE = "retailor_shopify";
 export interface ShopifyScope {
@@ -63,7 +63,10 @@ export function authenticated(
       item.workspaceId === workspaceId,
   );
   if (!binding) return deny("FORBIDDEN", 403);
-  if (binding.expiresAt + (allowExpired ? 7 * 86400000 : 0) <= now)
+  if (
+    binding.expiresAt + (allowExpired ? SHOPIFY_MEMORY_RECOVERY_MS : 0) <=
+    now
+  )
     return deny("STALE", 409);
   return binding;
 }
@@ -145,7 +148,6 @@ export class ShopifyService {
         createdAt: now,
         expiresAt,
         generation: 1,
-        lifetimeCreates: 0,
         connects: { start: now, count: 0 },
         reads: { start: now, count: 0 },
         pending: null,
@@ -157,6 +159,48 @@ export class ShopifyService {
         cookie: issued,
         result: { schemaVersion: 1 as const, tabProof: proof, expiresAt },
       };
+    });
+  }
+  /** Reset/end forget authority without deleting anything in Shopify. */
+  async detach(
+    cookie: string | undefined,
+    proof: string | undefined,
+    workspaceId: string,
+  ) {
+    return this.ledger.transact((data) => {
+      const binding = authenticated(
+        data,
+        cookie,
+        proof,
+        workspaceId,
+        this.clock(),
+        true,
+      );
+      data.installations = data.installations.filter((item) => {
+        if (item.bindingId !== binding.id) return true;
+        if (!item.lease || item.lease.expiresAt <= this.clock()) return false;
+        // Forget credentials/authority now, but do not let a new connection
+        // overtake an old bounded operation while it is still settling.
+        item.tokens = null;
+        item.endedAt ??= this.clock();
+        item.state = "needs_attention";
+        return true;
+      });
+      data.bindings = data.bindings.filter((item) => item.id !== binding.id);
+      return ShopifyStatusSchema.parse({
+        schemaVersion: 1,
+        available: true,
+        simulated: this.provider.simulated,
+        ended: true,
+        state: "disconnected",
+        shop: null,
+        name: null,
+        currency: null,
+        expiresAt: binding.expiresAt,
+        productCount: 0,
+        exportSlotsUsed: 0,
+        exports: [],
+      });
     });
   }
   async status(
@@ -195,10 +239,9 @@ export class ShopifyService {
           installation?.products.filter(
             (item) => item.remoteId && item.state !== "removed",
           ).length ?? 0,
-        createIntents: Math.max(
-          binding.lifetimeCreates,
-          installation?.products.length ?? 0,
-        ),
+        exportSlotsUsed:
+          installation?.products.filter((item) => item.state !== "removed")
+            .length ?? 0,
         exports:
           installation?.products.map((item) => ({
             id: item.id,
@@ -314,7 +357,7 @@ export class ShopifyService {
         } else installation.state = "needs_attention";
         return { returnTo, owner: null };
       }
-      spend(installation.calls, now, 120, 2);
+      spend(installation.calls, now, SHOPIFY_LIMITS.userCallsPerHour, 2);
       const owner = claim(data, installation, now);
       binding.pending.outcome = "unknown"; // Persist consumption before token HTTP.
       binding.pending.stateValue = null;
@@ -473,10 +516,6 @@ export class ShopifyService {
       ) {
         const previous = installation;
         if (previousBinding) {
-          previousBinding.lifetimeCreates = Math.max(
-            previousBinding.lifetimeCreates,
-            previous.products.length,
-          );
           if (abandoned && previousBinding.id !== binding.id)
             previousBinding.pending = null;
         }
@@ -585,7 +624,13 @@ export class ShopifyService {
       const installation = data.installations.find(
         (item) => item.shop === shop,
       );
-      if (installation?.lease?.owner === owner) installation.lease = null;
+      if (installation?.lease?.owner === owner) {
+        installation.lease = null;
+        if (!data.bindings.some((item) => item.id === installation.bindingId))
+          data.installations = data.installations.filter(
+            (item) => item !== installation,
+          );
+      }
       data.dispatches = data.dispatches.filter((item) => item.owner !== owner);
     });
   }
@@ -615,7 +660,8 @@ export class ShopifyService {
         return deny("FORBIDDEN", 403);
       const owner = claim(data, installation, now),
         refresh = installation.tokens.expiresAt <= now + 60_000;
-      if (refresh) spend(installation.calls, now, 120);
+      if (refresh)
+        spend(installation.calls, now, SHOPIFY_LIMITS.userCallsPerHour);
       if (refresh) {
         installation.state = "checking_outcome";
         installation.refreshUnknown = true;
@@ -720,7 +766,11 @@ export class ShopifyService {
               installation.endedAt !== null
             )
               return deny("STALE", 409);
-            spend(installation.calls, this.clock(), 120);
+            spend(
+              installation.calls,
+              this.clock(),
+              SHOPIFY_LIMITS.userCallsPerHour,
+            );
           });
         },
       };
@@ -750,8 +800,8 @@ export class ShopifyService {
     return this.ledger.close();
   }
 
-  /** Private runner access. Visitor rates/deadlines cannot consume this allowance. */
-  async withMaintenance<T>(
+  /** Explicit authenticated removal only; tokens never leave the server. */
+  async withRemoval<T>(
     shop: string,
     signal: AbortSignal,
     budget: () => void,
@@ -760,10 +810,14 @@ export class ShopifyService {
       tokens: Tokens,
       scope: ShopifyScope,
     ) => Promise<T>,
+    bindingId: string,
   ) {
     const prepared = await this.ledger.transact((data) => {
       const installation = data.installations.find(
-        (item) => item.shop === shop && item.appId === this.appId,
+        (item) =>
+          item.shop === shop &&
+          item.appId === this.appId &&
+          item.bindingId === bindingId,
       );
       if (
         !installation?.tokens ||
@@ -794,11 +848,15 @@ export class ShopifyService {
           budget();
           const allowed = await this.ledger.transact((data) => {
             const installation = owned(data, shop, prepared.owner);
+            if (
+              !data.bindings.some((item) => item.id === installation.bindingId)
+            )
+              return deny("STALE", 409);
             if (installation.lease!.expiresAt <= this.clock())
               return deny("STALE", 409);
             if (
-              installation.endedAt !== null &&
-              this.clock() >= installation.endedAt + 86400000
+              this.clock() >=
+              installation.expiresAt + SHOPIFY_MEMORY_RECOVERY_MS
             ) {
               installation.tokens = null;
               installation.state = "needs_attention";
@@ -819,8 +877,8 @@ export class ShopifyService {
         tokens = await this.provider.refresh(shop, tokens, signal);
         const retained = await scope.update((installation) => {
           if (
-            installation.endedAt !== null &&
-            this.clock() >= installation.endedAt + 86400000
+            this.clock() >=
+            installation.expiresAt + SHOPIFY_MEMORY_RECOVERY_MS
           ) {
             installation.tokens = null;
             installation.refreshUnknown = false;
