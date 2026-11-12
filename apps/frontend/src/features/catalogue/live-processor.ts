@@ -1,4 +1,4 @@
-import { CapabilitiesSchema } from "@retailor/contracts/api";
+import { CapabilitiesSchema, API_ROUTES } from "@retailor/contracts/api";
 import {
   AdmissionResultSchema,
   RecognitionResultSchema,
@@ -19,7 +19,7 @@ export function liveProcessor(
     route: string,
     signal: AbortSignal,
     body?: unknown,
-    timeout = 10_000,
+    timeout = route === "config" ? API_ROUTES.config.timeoutMs + 1000 : 10_000,
   ) => {
     const owned = new AbortController(),
       timer = setTimeout(() => owned.abort(), timeout);
