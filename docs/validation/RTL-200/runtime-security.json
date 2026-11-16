@@ -90,27 +90,21 @@
           "name": "body-parser",
           "version": "2.3.0",
           "id": "GHSA-27r3-jxmh-p828",
-          "aliases": [
-            "CVE-2026-111181"
-          ],
+          "aliases": ["CVE-2026-111181"],
           "severity": "HIGH"
         },
         {
           "name": "fast-xml-parser",
           "version": "5.11.2",
           "id": "GHSA-474x-hrwr-fgx4",
-          "aliases": [
-            "CVE-2026-126066"
-          ],
+          "aliases": ["CVE-2026-126066"],
           "severity": "LOW"
         },
         {
           "name": "qs",
           "version": "6.16.0",
           "id": "GHSA-6pq8-jhm2-2vcw",
-          "aliases": [
-            "CVE-2026-110816"
-          ],
+          "aliases": ["CVE-2026-110816"],
           "severity": "MODERATE"
         }
       ]
@@ -122,36 +116,28 @@
           "name": "body-parser",
           "version": "2.3.0",
           "id": "GHSA-27r3-jxmh-p828",
-          "aliases": [
-            "CVE-2026-111181"
-          ],
+          "aliases": ["CVE-2026-111181"],
           "severity": "HIGH"
         },
         {
           "name": "fast-xml-parser",
           "version": "5.11.2",
           "id": "GHSA-474x-hrwr-fgx4",
-          "aliases": [
-            "CVE-2026-126066"
-          ],
+          "aliases": ["CVE-2026-126066"],
           "severity": "LOW"
         },
         {
           "name": "minimatch",
           "version": "10.2.6",
           "id": "GHSA-g3hv-75wg-m249",
-          "aliases": [
-            "CVE-2026-118764"
-          ],
+          "aliases": ["CVE-2026-118764"],
           "severity": "MODERATE"
         },
         {
           "name": "qs",
           "version": "6.16.0",
           "id": "GHSA-6pq8-jhm2-2vcw",
-          "aliases": [
-            "CVE-2026-110816"
-          ],
+          "aliases": ["CVE-2026-110816"],
           "severity": "MODERATE"
         }
       ]
@@ -1090,5 +1076,775 @@
     "Five additional source candidates since RTL-191 are retained with the stated applicability limits, not suppressed",
     "Manual local comparison and network-disabled probes do not establish real provider quality, external billing cutoff, edge protection or physical/native Shopify acceptance"
   ],
-  "verdict": "No new confirmed application bypass or available installed-package security fix established. Preserve patched baseline, retained residual advisories, finite controls and separate external acceptance."
+  "verdict": "No new confirmed application bypass or available installed-package security fix established. Preserve patched baseline, retained residual advisories, finite controls and separate external acceptance.",
+  "hostedDeployment": {
+    "schemaVersion": 1,
+    "observedAt": "2026-11-16T15:03:14.075Z",
+    "project": "retailor-511714",
+    "region": "europe-west1",
+    "origin": "https://tryretailor.com",
+    "gitRevision": "ac78259c51c6db5121c3bc74322413dc68ebd24c",
+    "fingerprint": "6e13b9bf6cfe250710216c28b6512db64791afc71d4597ab4e92404d66fd04e0",
+    "images": {
+      "frontend": {
+        "registryImage": "europe-west1-docker.pkg.dev/retailor-511714/retailor/frontend@sha256:978b3e3dc15ea71b779b2bdf6ce2cbcad41ccfd7ddb88ba04534d174c04e6136",
+        "localId": "sha256:978b3e3dc15ea71b779b2bdf6ce2cbcad41ccfd7ddb88ba04534d174c04e6136"
+      },
+      "backend": {
+        "registryImage": "europe-west1-docker.pkg.dev/retailor-511714/retailor/backend@sha256:d0edb2834092daf9ff6167ec8763c61ea72dd19e2790d2ed8c6ff7f879dbcc33",
+        "localId": "sha256:d0edb2834092daf9ff6167ec8763c61ea72dd19e2790d2ed8c6ff7f879dbcc33"
+      }
+    },
+    "prior": {
+      "frontendRevision": "retailor-frontend-00002-xj6",
+      "backendRevision": "retailor-backend-00004-22g"
+    },
+    "services": {
+      "frontend": {
+        "snapshot": {
+          "schemaVersion": 1,
+          "service": "retailor-frontend",
+          "role": "frontend",
+          "image": "europe-west1-docker.pkg.dev/retailor-511714/retailor/frontend@sha256:978b3e3dc15ea71b779b2bdf6ce2cbcad41ccfd7ddb88ba04534d174c04e6136",
+          "preservedDigest": "31c527337b6617a84c22e8a399d7bf317c9416b37eb133973227431186faa119",
+          "serviceAccount": "retailor-frontend@retailor-511714.iam.gserviceaccount.com",
+          "concurrency": 8,
+          "timeoutSeconds": 210,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "512Mi"
+            }
+          },
+          "annotations": {
+            "autoscaling.knative.dev/maxScale": "1",
+            "run.googleapis.com/cpu-throttling": "true",
+            "run.googleapis.com/startup-cpu-boost": "false"
+          },
+          "env": [
+            {
+              "name": "APP_ENV",
+              "value": "production"
+            },
+            {
+              "name": "RETAILOR_DEV",
+              "value": "false"
+            },
+            {
+              "name": "RETAILOR_ORIGIN_GUARD",
+              "value": "disabled"
+            },
+            {
+              "name": "FRONTEND_ORIGIN",
+              "value": "https://tryretailor.com"
+            },
+            {
+              "name": "BACKEND_ORIGIN",
+              "value": "https://retailor-backend-xmacampiyq-ew.a.run.app"
+            },
+            {
+              "name": "BACKEND_AUDIENCE",
+              "value": "https://retailor-backend-xmacampiyq-ew.a.run.app"
+            }
+          ],
+          "integrationSecretCount": 0,
+          "url": "https://retailor-frontend-xmacampiyq-ew.a.run.app",
+          "revision": "retailor-frontend-rtl200-20261116a",
+          "traffic": [
+            {
+              "percent": 100,
+              "revisionName": "retailor-frontend-rtl200-20261116a"
+            }
+          ],
+          "baselineComparableDigest": "8d929310e90145c8974dfb1726274a9bd01c9c5f2effcda9bff677e434746ed1",
+          "generatedLabelComparison": {
+            "keys": [
+              "client.knative.dev/nonce",
+              "run.googleapis.com/startupProbeType"
+            ],
+            "originalLabelsReconstructedByExactDigest": true
+          },
+          "concurrencyDriftNegativeControl": "rejected"
+        },
+        "flags": {
+          "ingress": "all",
+          "invokerIamDisabled": false,
+          "ports": [
+            {
+              "containerPort": 4310,
+              "name": "http1"
+            }
+          ],
+          "startupProbe": {
+            "failureThreshold": 24,
+            "periodSeconds": 5,
+            "tcpSocket": {
+              "port": 4310
+            },
+            "timeoutSeconds": 2
+          },
+          "serviceMaxScale": "1",
+          "serviceMinScale": null
+        }
+      },
+      "backend": {
+        "snapshot": {
+          "schemaVersion": 1,
+          "service": "retailor-backend",
+          "role": "backend",
+          "image": "europe-west1-docker.pkg.dev/retailor-511714/retailor/backend@sha256:d0edb2834092daf9ff6167ec8763c61ea72dd19e2790d2ed8c6ff7f879dbcc33",
+          "preservedDigest": "76b257f16b0de8705979627a967fcc98139b11ed93214da37f58d785aca2850d",
+          "serviceAccount": "retailor-backend@retailor-511714.iam.gserviceaccount.com",
+          "concurrency": 4,
+          "timeoutSeconds": 200,
+          "resources": {
+            "limits": {
+              "cpu": "1",
+              "memory": "1Gi"
+            }
+          },
+          "annotations": {
+            "autoscaling.knative.dev/maxScale": "1",
+            "run.googleapis.com/cpu-throttling": "true",
+            "run.googleapis.com/startup-cpu-boost": "false"
+          },
+          "env": [
+            {
+              "name": "APP_ENV",
+              "value": "production"
+            },
+            {
+              "name": "FAKE_MODE",
+              "value": "false"
+            },
+            {
+              "name": "PAID_DEMO_ENABLED",
+              "value": "true"
+            },
+            {
+              "name": "FRONTEND_ORIGIN",
+              "value": "https://tryretailor.com"
+            },
+            {
+              "name": "OPENAI_API_KEY",
+              "valueFrom": {
+                "secretKeyRef": {
+                  "key": "1",
+                  "name": "OPENAI_API_KEY"
+                }
+              }
+            },
+            {
+              "name": "TURNSTILE_SECRET_KEY",
+              "valueFrom": {
+                "secretKeyRef": {
+                  "key": "1",
+                  "name": "TURNSTILE_SECRET_KEY"
+                }
+              }
+            },
+            {
+              "name": "TURNSTILE_SITE_KEY",
+              "valueFrom": {
+                "secretKeyRef": {
+                  "key": "1",
+                  "name": "TURNSTILE_SITE_KEY"
+                }
+              }
+            },
+            {
+              "name": "GRANT_SIGNING_SECRET",
+              "valueFrom": {
+                "secretKeyRef": {
+                  "key": "1",
+                  "name": "GRANT_SIGNING_SECRET"
+                }
+              }
+            },
+            {
+              "name": "STRIPE_API_KEY",
+              "valueFrom": {
+                "secretKeyRef": {
+                  "key": "1",
+                  "name": "STRIPE_API_KEY"
+                }
+              }
+            }
+          ],
+          "integrationSecretCount": 0,
+          "url": "https://retailor-backend-xmacampiyq-ew.a.run.app",
+          "revision": "retailor-backend-rtl200-20261116a",
+          "traffic": [
+            {
+              "percent": 100,
+              "revisionName": "retailor-backend-rtl200-20261116a"
+            }
+          ],
+          "baselineComparableDigest": "df5d7a184fda97617e8a12b5d9812426e78f09349308e50c3f97447698cd0a19",
+          "generatedLabelComparison": {
+            "keys": [
+              "client.knative.dev/nonce",
+              "run.googleapis.com/startupProbeType"
+            ],
+            "originalLabelsReconstructedByExactDigest": true
+          },
+          "concurrencyDriftNegativeControl": "rejected"
+        },
+        "flags": {
+          "ingress": "all",
+          "invokerIamDisabled": false,
+          "ports": [
+            {
+              "containerPort": 4311,
+              "name": "http1"
+            }
+          ],
+          "startupProbe": {
+            "failureThreshold": 24,
+            "httpGet": {
+              "path": "/v1/health",
+              "port": 4311
+            },
+            "periodSeconds": 5,
+            "timeoutSeconds": 2
+          },
+          "serviceMaxScale": "1",
+          "serviceMinScale": null
+        }
+      }
+    },
+    "iam": {
+      "frontend": {
+        "bindings": [
+          {
+            "members": ["allUsers"],
+            "role": "roles/run.invoker"
+          }
+        ],
+        "etag": "BwZeB3n0mt4=",
+        "version": 1
+      },
+      "backend": {
+        "bindings": [
+          {
+            "members": [
+              "serviceAccount:retailor-frontend@retailor-511714.iam.gserviceaccount.com"
+            ],
+            "role": "roles/run.invoker"
+          }
+        ],
+        "etag": "BwZeB0Tqu0g=",
+        "version": 1
+      }
+    },
+    "secrets": {
+      "OPENAI_API_KEY": {
+        "name": "projects/188132745113/secrets/OPENAI_API_KEY/versions/1",
+        "createTime": "2026-10-17T10:53:16.123396Z",
+        "state": "ENABLED"
+      },
+      "TURNSTILE_SECRET_KEY": {
+        "name": "projects/188132745113/secrets/TURNSTILE_SECRET_KEY/versions/1",
+        "createTime": "2026-10-17T10:53:48.365816Z",
+        "state": "ENABLED"
+      },
+      "TURNSTILE_SITE_KEY": {
+        "name": "projects/188132745113/secrets/TURNSTILE_SITE_KEY/versions/1",
+        "createTime": "2026-10-17T10:53:32.258753Z",
+        "state": "ENABLED"
+      },
+      "GRANT_SIGNING_SECRET": {
+        "name": "projects/188132745113/secrets/GRANT_SIGNING_SECRET/versions/1",
+        "createTime": "2026-10-17T10:54:03.417162Z",
+        "state": "ENABLED"
+      },
+      "STRIPE_API_KEY": {
+        "name": "projects/188132745113/secrets/STRIPE_API_KEY/versions/1",
+        "createTime": "2026-10-17T10:54:16.676728Z",
+        "state": "ENABLED"
+      }
+    },
+    "domain": {
+      "conditions": [
+        {
+          "lastTransitionTime": "2026-10-17T12:57:08.399777Z",
+          "status": "True",
+          "type": "Ready"
+        },
+        {
+          "lastTransitionTime": "2026-10-17T12:57:08.399777Z",
+          "status": "True",
+          "type": "CertificateProvisioned"
+        },
+        {
+          "lastTransitionTime": "2026-10-17T12:00:37.671096Z",
+          "status": "True",
+          "type": "DomainRoutable"
+        }
+      ],
+      "route": "retailor-frontend"
+    },
+    "capabilities": {
+      "mode": "live",
+      "paidEnabled": true,
+      "vision": true,
+      "tailor": true,
+      "logos": true,
+      "checkout": true,
+      "shopify": false,
+      "siteKeyPresent": true
+    },
+    "verification": {
+      "delivery": {
+        "schemaVersion": 1,
+        "observedAt": "2026-11-16T15:03:12.105Z",
+        "execution": "hosted-read-only-get",
+        "origin": "https://tryretailor.com",
+        "expectPaid": true,
+        "plannedRequests": 36,
+        "completedRequests": 36,
+        "paidRequests": 0,
+        "automaticRetries": 0,
+        "outcome": "pass",
+        "rows": [
+          {
+            "path": "/",
+            "status": 200,
+            "bytes": 42724,
+            "durationMs": 108,
+            "sha256": null,
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/demo",
+            "status": 200,
+            "bytes": 10263,
+            "durationMs": 113,
+            "sha256": null,
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/design",
+            "status": 404,
+            "bytes": 8622,
+            "durationMs": 111,
+            "sha256": null,
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/api/retailor/v1/config",
+            "status": 200,
+            "bytes": 384,
+            "durationMs": 117,
+            "sha256": null,
+            "capabilities": {
+              "mode": "live",
+              "paidEnabled": true,
+              "visionAvailable": true,
+              "tailorAvailable": true,
+              "logosAvailable": true,
+              "eurAvailable": true
+            },
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/api/retailor/v1/not-an-operation",
+            "status": 404,
+            "bytes": 167,
+            "durationMs": 353,
+            "sha256": null,
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F01.webp",
+            "status": 200,
+            "bytes": 175264,
+            "durationMs": 284,
+            "sha256": "1cece25a55b40ca865604049d6dfd351f2261ba0ee6b08b34d8e067b35b1e06f",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F02.webp",
+            "status": 200,
+            "bytes": 85032,
+            "durationMs": 277,
+            "sha256": "16dd4882013a3ade901a26b050c0fd2d4b0fd2b185401fa12c361c52358aeecc",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F03.webp",
+            "status": 200,
+            "bytes": 70614,
+            "durationMs": 154,
+            "sha256": "bdbfa926f23b612e5c4586942e6320ac1ff886960b6f0e65ada1f8b37dcc5e9b",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F04.webp",
+            "status": 200,
+            "bytes": 120532,
+            "durationMs": 217,
+            "sha256": "3f53f55da75732b47f03885c9b82b83836f6f43c6bbff5705f928dba83dc4146",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F05.webp",
+            "status": 200,
+            "bytes": 26440,
+            "durationMs": 113,
+            "sha256": "780c14b5cc04ffb3ad5e27b7d74ecb2dacfb49816b480ed9323676887439ba3d",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F06.webp",
+            "status": 200,
+            "bytes": 86174,
+            "durationMs": 176,
+            "sha256": "b8773a56592808e8737c006c3ca43af996d3c6cad51e991a4c4b242a43cc2f00",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F07.webp",
+            "status": 200,
+            "bytes": 69360,
+            "durationMs": 127,
+            "sha256": "55ec131ef0e5ac6d9bc4db08858a21dde7baa3e78071ae59aec22e781a556338",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F08.webp",
+            "status": 200,
+            "bytes": 123974,
+            "durationMs": 168,
+            "sha256": "ad5de867adb239d5c28ee338b40faa4bb82a8f212127de39e4969f732539f2e7",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F09.webp",
+            "status": 200,
+            "bytes": 59234,
+            "durationMs": 128,
+            "sha256": "d99820cddcf457f415ee34eec9c06a949929b47124bd32a0c18c42ca6a425a29",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F10.webp",
+            "status": 200,
+            "bytes": 92798,
+            "durationMs": 215,
+            "sha256": "19214941f6a8cecc1b4f87fc3b04913c2c2ef55fa500408a83964b03f5275f47",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F11.webp",
+            "status": 200,
+            "bytes": 251246,
+            "durationMs": 188,
+            "sha256": "46ac9d2da862fb76482192115709a83baa152cbd6213053fbc1226753a7e278e",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F12.webp",
+            "status": 200,
+            "bytes": 33314,
+            "durationMs": 323,
+            "sha256": "3ebc75ea35a7dfc6df6d5c5e5166021ef05998879ea4030720e8fc919a99d9aa",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F13.webp",
+            "status": 200,
+            "bytes": 32898,
+            "durationMs": 115,
+            "sha256": "a76a2a46a651d73af604dd68bf92b29256d3ac5f9b54204f4035987668a98576",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F14.webp",
+            "status": 200,
+            "bytes": 123148,
+            "durationMs": 141,
+            "sha256": "b19a2dd86a5a3511326931731eea8f09f70f8e0bff23f754f0a362d04207bc62",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F15.webp",
+            "status": 200,
+            "bytes": 55984,
+            "durationMs": 107,
+            "sha256": "10703c61fdd98328b109066a5e7776910867e06066bad7bbcf17042834a0e8d3",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F16.webp",
+            "status": 200,
+            "bytes": 208514,
+            "durationMs": 209,
+            "sha256": "be863622ccecc956b4d6531f8c16025c764663db989f22687093a8bb7bc53cd8",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F17.webp",
+            "status": 200,
+            "bytes": 75496,
+            "durationMs": 112,
+            "sha256": "68eda8004781af7a163f8ebfb309036acb11ba47de0e9e892a90c639ed2f0173",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F18.webp",
+            "status": 200,
+            "bytes": 49282,
+            "durationMs": 119,
+            "sha256": "85cd5abf6d0871ce2cdc308fe12d2443dd9f28cd7295b19edf5d508f6e9ee3e4",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F19.webp",
+            "status": 200,
+            "bytes": 182096,
+            "durationMs": 135,
+            "sha256": "3bfd09508ff9a648ea0a73a0f765ca37cfb891b5e6eb1a3a618b441ea1c5f106",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/F20.webp",
+            "status": 200,
+            "bytes": 34508,
+            "durationMs": 109,
+            "sha256": "e03f0dd9e30915787531d1b09515071449d0d98180780058a18b16929d1c2b77",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/sample/forme/manifest.json",
+            "status": 200,
+            "bytes": 7404,
+            "durationMs": 90,
+            "sha256": "35f6c41f0f00aa974b0c673a402958f31dfff247c983117b6a7d1416f7ecc2ce",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/inter-latin-wght-normal.woff2",
+            "status": 200,
+            "bytes": 48256,
+            "durationMs": 102,
+            "sha256": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/dm-sans-latin-wght-normal.woff2",
+            "status": 200,
+            "bytes": 36932,
+            "durationMs": 119,
+            "sha256": "9fea608a947e67020c33cad9a6fe3d60c54119dfb8cff87768a8117a15ed7543",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/dm-serif-display-latin-400-normal.woff2",
+            "status": 200,
+            "bytes": 24744,
+            "durationMs": 105,
+            "sha256": "fdf61e20fd2c0108e0ea28da4daca0035205b4b7fc031a3974b865b704de160a",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/dm-serif-display-latin-400-italic.woff2",
+            "status": 200,
+            "bytes": 24572,
+            "durationMs": 118,
+            "sha256": "ed8b291611e32fa2d2900488dd48fc95faf0957b2ef7ddf1527e8d21dd9cf2df",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/manrope-latin-wght-normal.woff2",
+            "status": 200,
+            "bytes": 24836,
+            "durationMs": 105,
+            "sha256": "a30ddcd349703aff7464c34bef3fffdff405ee50c113440d7c8693c02d210972",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/inter-OFL.txt",
+            "status": 200,
+            "bytes": 4477,
+            "durationMs": 183,
+            "sha256": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/dm-sans-OFL.txt",
+            "status": 200,
+            "bytes": 4502,
+            "durationMs": 190,
+            "sha256": "6fbd040a29c2037a765dfb9f2561e9965b5c95c6dcb5dce516089d63d5f17af7",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/dm-serif-display-OFL.txt",
+            "status": 200,
+            "bytes": 4599,
+            "durationMs": 143,
+            "sha256": "e9d4ced9825bf03a6b634c37fe8ae974f6d1b80fbb0bd3ae9b089987e4dc541b",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/manrope-OFL.txt",
+            "status": 200,
+            "bytes": 4383,
+            "durationMs": 150,
+            "sha256": "d826ab6583b12c26807d8716a545bdbbb672df04f48608a364ba9efdbe501c30",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          },
+          {
+            "path": "/fonts/provenance.json",
+            "status": 200,
+            "bytes": 2068,
+            "durationMs": 131,
+            "sha256": "9204e11248f2f22dacbe874101181b0a10d1ed6d07a69d114ac8f94ca9bdf2e5",
+            "capabilities": null,
+            "mimeValid": true,
+            "outcome": "pass"
+          }
+        ],
+        "limitations": [
+          "GET delivery/config only: no IAM denial, genuine AI, Turnstile/action admission, live smoke, visual motion, lifecycle, peak capacity or rollback is established.",
+          "Expected paid capability does not enable or authorize a provider call."
+        ]
+      },
+      "backendDenied": [
+        {
+          "origin": "https://retailor-backend-xmacampiyq-ew.a.run.app",
+          "path": "/v1/health",
+          "status": 403
+        },
+        {
+          "origin": "https://retailor-backend-xmacampiyq-ew.a.run.app",
+          "path": "/v1/config",
+          "status": 403
+        },
+        {
+          "origin": "https://retailor-backend-188132745113.europe-west1.run.app",
+          "path": "/v1/health",
+          "status": 403
+        },
+        {
+          "origin": "https://retailor-backend-188132745113.europe-west1.run.app",
+          "path": "/v1/config",
+          "status": 403
+        }
+      ],
+      "shopifySvg": {
+        "status": 200,
+        "sha256": "456baa801ee66a0a435671082365958316831c9960c480451dd0330bcdae304f"
+      },
+      "wrongOriginAdmission": 403
+    },
+    "paidProviderRequests": 0,
+    "secretPayloadReads": 0,
+    "tokensSaved": false,
+    "publicReleaseAccepted": false,
+    "limitations": [
+      "HTTP/configuration and immutable source/image proof, not real model quality, challenge/payment or native Shopify acceptance",
+      "Disabled Connect and Skip browser behavior verified on the exact current local source; hosted onboarding requires a real recognition request and was not exercised",
+      "External edge/cutoff/retention and physical-device acceptance remain unverified; retained manual security limitations are recorded separately"
+    ],
+    "immutableRegistryTag": "rtl200-ac78259-6e13b9bf",
+    "cleanReleaseCommit": "ac78259c51c6db5121c3bc74322413dc68ebd24c",
+    "cleanSourceVerifiedBeforePublication": true,
+    "promotionOrder": ["frontend", "backend"],
+    "temporaryPreviewTagsRemoved": true,
+    "rollback": {
+      "prepared": true,
+      "executed": false,
+      "order": ["backend-paid-off", "frontend"],
+      "priorFrontend": "retailor-frontend-00002-xj6",
+      "priorBackend": "retailor-backend-00004-22g"
+    },
+    "browser": {
+      "surface": "Codex in-app browser",
+      "canonicalLandingObserved": true,
+      "demoEntryObserved": true,
+      "desktop": true,
+      "phoneViewport": {
+        "width": 390,
+        "height": 844,
+        "documentWidth": 375,
+        "clientWidth": 375,
+        "horizontalOverflow": false
+      },
+      "physicalDevice": false,
+      "paidRecognitionAndOnboardingNotExercised": true,
+      "sourceMatchedLocalDisabledConnectAndSkipChecks": true,
+      "screenshotsIgnored": true
+    }
+  }
 }

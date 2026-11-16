@@ -1,6 +1,6 @@
-# Shopify future hosted setup: memory-only, deployment prohibited
+# Shopify hosted setup and current disabled connection state
 
-16 November2026: [RTL-200](../tickets/RTL-200-deploy-current-paid-demo.md) resumes paid deployment of the current demo, superseding the historical hold below. **Shopify remains disabled with Skip for now.** Preserve the existing absence of Shopify backend credentials; do not perform the optional future bindings/account URL changes described below. Existing five backend secret bindings and all deployment settings stay intact. Native Shopify sign-in/testing remains owner-only. [Current release evidence](../validation/RTL-200.md).
+16 November2026: [RTL-200](../tickets/RTL-200-deploy-current-paid-demo.md) is deployed in paid mode at `https://tryretailor.com`, superseding the historical hold below. **Shopify remains disabled with Skip for now.** Existing absence of Shopify backend credentials, original five backend bindings and all runtime settings are preserved. Do not perform the optional future bindings/account URL changes described below. Native Shopify sign-in/testing remains owner-only. [Actual release evidence and limits](../validation/RTL-200.md).
 
 Updated 12 November 2026. [RTL-196](../tickets/RTL-196-memory-only-shopify-and-cold-start.md) supersedes RTL-191's persistent ledger and scheduler plan. **NO DEPLOYMENT AT ALL until a later explicit owner instruction.** This document is preparation only: no cloud mutation, registry push, revision, traffic, domain/DNS, scheduler activation or Shopify dashboard update is part of this task.
 

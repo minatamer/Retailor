@@ -1,6 +1,6 @@
 # RTL-200 — Deploy the current demo in paid mode
 
-Status: **Release prepared and locally validated; not published or deployed — 16 November 2026.** Both current Linux runtime images, offline runtime/assets/native probes, fresh manual advisory comparison, 16 focused release regressions and all six Linux gates/912 tests pass. Exact preflight matches the new proof. The runbook's clean committed candidate gate remains before publication; current RTL-199/200 files are unstaged and local Git authorization is pending. The owner's explicit deployment request supersedes the prior deployment hold. [Allocation](../commit-plans/RTL-200.md), [actual evidence](../validation/RTL-200.md).
+Status: **Deployed and verified — 16 November 2026.** Owner-approved clean release commit `ac78259` is published by the exact tested immutable digests. Both new frontend/backend revisions serve100% at `https://tryretailor.com`, paid mode and original settings/bindings are preserved, backend IAM is private and Shopify remains unavailable. All six Linux gates/912 tests, offline/native/security review, candidate checks and canonical-domain/config/assets/privacy checks pass. Temporary preview tags are removed; actual desktop/phone landing/demo entry is observed. No paid-model/payment/native Shopify smoke or broad external public/account acceptance is claimed. [Allocation](../commit-plans/RTL-200.md), [actual evidence and limits](../validation/RTL-200.md).
 
 ## Scope and acceptance
 

@@ -4,6 +4,8 @@ Status: **Implemented and locally validated, including the quiet-card and final 
 
 ## Outcome and scope
 
+Subsequently shipped by [RTL-200](../validation/RTL-200.md) in the owner-authorized16November paid deployment, preserving the exact application fingerprint and this disabled Connect/Skip behavior. This does not establish native Shopify installation acceptance.
+
 Public demo users see Connect Shopify as disabled in onboarding and dashboard Connections. A compact exclamation control explains: **Shopify connections are currently unavailable. You can continue without Shopify.** The owner's final decision keeps **Skip for now** and removes contact-the-owner/access-arrangement instructions throughout the paused flow. Avoid promising free distribution forever, arbitrary store allowlisting or a currently available owner-access route. Shopify distribution restrictions and backend network allowlisting are distinct external requirements.
 
 ## Acceptance
