@@ -1,5 +1,7 @@
 # Shopify future hosted setup: memory-only, deployment prohibited
 
+16 November2026: [RTL-200](../tickets/RTL-200-deploy-current-paid-demo.md) resumes paid deployment of the current demo, superseding the historical hold below. **Shopify remains disabled with Skip for now.** Preserve the existing absence of Shopify backend credentials; do not perform the optional future bindings/account URL changes described below. Existing five backend secret bindings and all deployment settings stay intact. Native Shopify sign-in/testing remains owner-only. [Current release evidence](../validation/RTL-200.md).
+
 Updated 12 November 2026. [RTL-196](../tickets/RTL-196-memory-only-shopify-and-cold-start.md) supersedes RTL-191's persistent ledger and scheduler plan. **NO DEPLOYMENT AT ALL until a later explicit owner instruction.** This document is preparation only: no cloud mutation, registry push, revision, traffic, domain/DNS, scheduler activation or Shopify dashboard update is part of this task.
 
 RTL-197 permits the full active collection (20 exports, including all 15 samples), reusable verified-removal slots and a bounded 68-call Disconnect. Native Shopify tests remain owner-only.

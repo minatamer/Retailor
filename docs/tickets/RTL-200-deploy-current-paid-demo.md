@@ -1,0 +1,17 @@
+# RTL-200 — Deploy the current demo in paid mode
+
+Status: **Release prepared and locally validated; not published or deployed — 16 November 2026.** Both current Linux runtime images, offline runtime/assets/native probes, fresh manual advisory comparison, 16 focused release regressions and all six Linux gates/912 tests pass. Exact preflight matches the new proof. The runbook's clean committed candidate gate remains before publication; current RTL-199/200 files are unstaged and local Git authorization is pending. The owner's explicit deployment request supersedes the prior deployment hold. [Allocation](../commit-plans/RTL-200.md), [actual evidence](../validation/RTL-200.md).
+
+## Scope and acceptance
+
+1. Review the established release runbook, latest actual deployment/configuration and current validated source before mutation. Capture sanitized current service specs, numeric secret references, invoker policies, traffic and prior revisions/images. Preserve project `retailor-511714`, region `europe-west1`, the two existing services and `https://tryretailor.com`.
+2. Preserve paid mode, private backend invocation, frontend identity, origin/audience, startup probes, resource/concurrency/instance limits and existing secret bindings. Shopify remains unavailable, with disabled Connect and functional Skip for now. Bind no additional Shopify credentials; perform no Shopify account/native API test, database/persistence/scheduler/DNS/new-resource work.
+3. Build current immutable Linux images and exact-byte proof; run actual network-disabled runtime/native/assets checks and fresh manual component/advisory review using the existing RTL-195 method. Retain residual findings and distinguish this from an automated scanner or broad external release acceptance. Select the new bounded proof without weakening mismatch/privacy checks. Run focused release regressions and all six settled gates on actual Linux, with original test/network/budget limits.
+4. Publish to the existing registry and deploy by digest with no traffic initially. Verify configuration preservation and candidate health/config/delivery. Promote frontend before backend because old frontend capability validation rejects the new Shopify field; retain the captured compatible rollback, reversing backend before frontend. Do not assume latest-ready already receives traffic.
+5. Verify actual active revisions/traffic, canonical-domain delivery/assets and paid capabilities, frontend-to-private-backend reachability, unauthenticated backend rejection and disabled Shopify/Skip UI. No real model/payment/Shopify request is required or inferred. Complete the read-only review and record actual results and remaining live-provider/account/physical limits. Leave Git staging/commits/push untouched unless separately authorized.
+
+## Precision references
+
+- [Manual release](../operations/RELEASE.md), [status](../operations/RELEASE-STATUS.md), [hosted verification](../operations/HOSTED-VERIFICATION.md), [Shopify hosted compatibility](../operations/SHOPIFY-HOSTED-RELEASE.md).
+- [RTL-154 actual deployment](../validation/RTL-154.md), [RTL-155 domain/cutover](../validation/RTL-155.md), [RTL-191 preparation](../validation/RTL-191.md), [manual security method](../validation/RTL-195.md), [current UI validation](../validation/RTL-199.md).
+- Current root instructions; `scripts/release/snapshot.mjs`, `containers.mjs`, `preflight.mjs`, `shopify-hosted.mjs`, `hosted.mjs`; both current Dockerfiles.

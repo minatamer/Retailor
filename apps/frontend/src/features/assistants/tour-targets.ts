@@ -14,7 +14,7 @@ const SHOPIFY_STEPS: readonly TourStep[] = [
     target: "shopify-connect",
     ownerView: "connections",
     title: "Your Shopify connection",
-    text: "Connections is where Shopify lives. Connect Shopify opens Shopify to sign in, choose an eligible test store and approve access. No API keys to enter, and connecting creates no products. You can skip it during setup and connect here later. This tour only explains the controls.",
+    text: "Connections is where Shopify lives. Shopify connections are currently unavailable, so Connect Shopify is disabled. Use the exclamation icon for details. You can skip this optional step and explore your storefront. This tour shows where the import and export controls live.",
   },
   {
     target: "shopify-import",
@@ -32,7 +32,7 @@ const SHOPIFY_STEPS: readonly TourStep[] = [
     target: "shopify-export",
     ownerView: "connections",
     title: "Send Retailor drafts to Shopify",
-    text: "Your Retailor products go the other way. View the garment, select products or Select all, then Review draft export and confirm. Names, descriptions, photos, Colour/Size variants, SKUs and USD prices go into draft products in a Retailor collection. Nothing is published. This demo allows ten lifetime exports, including removed drafts.",
+    text: "Your Retailor products go the other way. View the garment, select products or Select all, then Review draft export and confirm. Names, descriptions, photos, Colour/Size variants, SKUs and USD prices go into draft products in a Retailor collection. Nothing is published. This demo supports up to 20 active products; confirmed removal frees an export slot.",
   },
   {
     target: "shopify-export",

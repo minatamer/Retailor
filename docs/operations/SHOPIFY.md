@@ -1,6 +1,10 @@
 # Shopify integration: current behavior and recovery
 
+**16 November 2026, [RTL-199](../tickets/RTL-199-disable-public-shopify-connect.md): public Connect actions are intentionally disabled** in onboarding and dashboard Connections. The adjacent exclamation tooltip says: "Shopify connections are currently unavailable. You can continue without Shopify." The owner's final decision retains **Skip for now** and removes requests to contact the owner or arrange access. Existing connected/removal controls remain. There is no new owner bypass, enable flag, distribution selection or backend authorization gate. The owner-supplied external-store screenshot establishes a refusal until a distribution method is chosen, separately from identity verification. Custom distribution's store restrictions and app-backend IP allowlisting are distinct platform requirements; the UI does not promise arbitrary store approval or free operation forever. The behavior reference below describes the retained integration, not publicly available new connections.
+
 Updated 12 November 2026 for [RTL-196](../tickets/RTL-196-memory-only-shopify-and-cold-start.md). **No deployment is authorized.** This guide supersedes the durable SQLite/GCS ledger, independent worker, expiry cleanup and heartbeat requirements in RTL-162/164/191. Their dated validation records describe older implementations.
+
+Owner follow-up to RTL-199 keeps a paused card without known connection/export/removal context quiet: Not connected, disabled Connect and its explanation, without a reconnect error/reference or fresh-demo action. Known connection/export or ended-removal context still presents its real status, diagnostics and recovery/removal controls. Controller notices and private logs are retained; About this demo keeps the general warning that restart can leave earlier Shopify drafts for manual deletion.
 
 ## State and authorization
 

@@ -296,7 +296,7 @@ export function CatalogueBrowser() {
       )}
       {!connected && (
         <p className={styles.empty}>
-          Connect Shopify to choose a collection and preview its products.
+          Shopify catalogue previews are currently unavailable.
         </p>
       )}
       {connected &&

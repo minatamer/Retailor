@@ -659,7 +659,7 @@ describe("bounded session-owned Shopify child", () => {
       status: null,
       busy: null,
     });
-    expect(restored.getSnapshot().notice).toContain("Start a fresh demo");
+    expect(restored.getSnapshot().notice).toContain("Continue without Shopify");
     expect(restored.getSnapshot().notice).toContain(
       "Earlier exports may still be in Shopify",
     );
@@ -678,7 +678,7 @@ describe("bounded session-owned Shopify child", () => {
       status: null,
       busy: null,
     });
-    expect(h.child.getSnapshot().notice).toContain("Start a fresh demo");
+    expect(h.child.getSnapshot().notice).toContain("Continue without Shopify");
     expect(h.storage.getItem(SHOPIFY_TAB_KEY)).toBeNull();
     await vi.advanceTimersByTimeAsync(90000 * 20);
     expect(h.port.status).toHaveBeenCalledTimes(2);
@@ -701,7 +701,7 @@ describe("bounded session-owned Shopify child", () => {
     await restored.initialize();
     expect(h.port.session).not.toHaveBeenCalled();
     expect(restored.getSnapshot().verified).toBe(false);
-    expect(restored.getSnapshot().notice).toContain("fresh demo");
+    expect(restored.getSnapshot().notice).toContain("Continue without Shopify");
   });
 });
 

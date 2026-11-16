@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   ShopifyShopSchema,
   SHOPIFY_LIMITS,
@@ -49,6 +49,65 @@ function adminLink(shop: string | null, id: string | null) {
     ? `https://${shop}/admin/products/${id!.split("/").at(-1)}`
     : null;
 }
+function UnavailableConnection() {
+  const id = useId(),
+    wrapper = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !wrapper.current?.contains(event.target)
+      )
+        setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  return (
+    <div
+      ref={wrapper}
+      className={styles.connectForm}
+      onMouseLeave={() => {
+        if (!wrapper.current?.contains(document.activeElement)) setOpen(false);
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
+      <Button disabled className={styles.connectionUnavailable}>
+        Connect Shopify
+        <Icon name="arrow" size={17} />
+      </Button>
+      <button
+        type="button"
+        className={styles.connectionInfo}
+        aria-label="Why Shopify connection is unavailable"
+        aria-describedby={open ? id : undefined}
+        aria-expanded={open}
+        onMouseEnter={() => setOpen(true)}
+        onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)}
+      >
+        <span aria-hidden="true">!</span>
+      </button>
+      {open && (
+        <span id={id} role="tooltip" className={styles.connectionTip}>
+          Shopify connections are currently unavailable. You can continue
+          without Shopify.
+        </span>
+      )}
+    </div>
+  );
+}
 export function Connections({ onboarding = false }: { onboarding?: boolean }) {
   const { controller, state, shopify } = useSession();
   const removalStatus = useRef<HTMLDivElement>(null);
@@ -64,20 +123,14 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
     busy = !!shopify.busy,
     connected = shopify.verified && status?.state === "connected",
     simulated = !!status?.simulated;
+  const hasConnectionContext =
+    connected || !!status?.shop || !!status?.exports.length || !!status?.ended;
   const local = state.graph.products.filter((product) => !product.archived),
     active = status?.exports.filter((item) => item.state !== "removed") ?? [];
-  const canConnect =
-    shopify.available &&
-    shopify.verified &&
-    !busy &&
-    !status?.ended &&
-    status?.state !== "connected" &&
-    !["cleanup_pending", "cleaning", "disconnecting", "cleaned"].includes(
-      status?.state ?? "",
-    );
   const canWrite = connected && status.currency === "USD" && !busy;
   const onboardingComplete = onboarding && connected;
   const canRefresh =
+    hasConnectionContext &&
     !!status &&
     !status.ended &&
     !connected &&
@@ -87,7 +140,6 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
     !status.ended &&
     ["connected", "needs_attention"].includes(status.state);
   const canRetryRemoval = !!status?.ended && status.state !== "cleaned";
-  const canRestart = !status && shopify.available && !busy;
   const remaining = Math.max(
     0,
     SHOPIFY_LIMITS.products - (status?.exportSlotsUsed ?? 0),
@@ -140,7 +192,7 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
         <div className={styles.welcome}>
           <span className={styles.eyebrow}>One optional step</span>
           <h1>Your storefront is ready.</h1>
-          <p>Connect your test store, or continue without Shopify.</p>
+          <p>You can continue to your storefront without Shopify.</p>
         </div>
       )}
       <section className={styles.card} aria-labelledby="shopify-heading">
@@ -164,17 +216,19 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
             </h2>
           </div>
           <span className={styles.badge} data-ready={connected}>
-            {status
-              ? status.ended
-                ? "Disconnected"
-                : !shopify.verified && status.state === "connected"
-                  ? "Needs verification"
-                  : states[status.state]
-              : busy
-                ? "Checking availability"
-                : shopify.available === true
-                  ? "Needs verification"
-                  : "Unavailable"}
+            {!hasConnectionContext
+              ? "Not connected"
+              : status
+                ? status.ended
+                  ? "Disconnected"
+                  : !shopify.verified && status.state === "connected"
+                    ? "Needs verification"
+                    : states[status.state]
+                : busy
+                  ? "Checking availability"
+                  : shopify.available === true
+                    ? "Needs verification"
+                    : "Unavailable"}
           </span>
         </div>
         {simulated && (
@@ -226,22 +280,15 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
             export prices.
           </p>
         )}
-        {status &&
-          !status.ended &&
+        {!status?.ended &&
           !connected &&
-          ["disconnected", "authorizing", "needs_attention"].includes(
-            status.state,
-          ) && (
-            <div className={styles.connectForm}>
-              <Button
-                disabled={!canConnect}
-                onClick={() => void controller.connectShopify()}
-              >
-                {simulated ? "Try simulated connection" : "Connect Shopify"}
-                <Icon name="arrow" size={17} />
-              </Button>
-            </div>
-          )}
+          (!status ||
+            [
+              "unavailable",
+              "disconnected",
+              "authorizing",
+              "needs_attention",
+            ].includes(status.state)) && <UnavailableConnection />}
         {status?.ended && (
           <div
             ref={removalStatus}
@@ -287,11 +334,7 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
           </div>
         )}
         {!onboardingComplete &&
-          (canRefresh ||
-            canDisconnect ||
-            canRetryRemoval ||
-            canRestart ||
-            !onboarding) && (
+          (canRefresh || canDisconnect || canRetryRemoval || !onboarding) && (
             <div
               className={onboarding ? styles.actions : styles.footer}
               data-tailor-target={onboarding ? undefined : "shopify-cleanup"}
@@ -327,18 +370,10 @@ export function Connections({ onboarding = false }: { onboarding?: boolean }) {
                   Retry removal <Icon name="arrow" size={17} />
                 </Button>
               )}
-              {canRestart && (
-                <Button
-                  variant="secondary"
-                  onClick={() => controller.askReset()}
-                >
-                  Start a fresh demo
-                </Button>
-              )}
               {!onboarding && demoDetails}
             </div>
           )}
-        {!onboardingComplete && (
+        {hasConnectionContext && !onboardingComplete && (
           <div className={styles.notice}>
             {shopify.busy && <LoadingState compact title={shopify.busy} />}
             {shopify.notice && <p role="status">{shopify.notice}</p>}

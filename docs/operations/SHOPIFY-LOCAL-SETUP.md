@@ -1,5 +1,7 @@
 # Connect Shopify locally: setup and owner test
 
+**16 November 2026, [RTL-199](../tickets/RTL-199-disable-public-shopify-connect.md): public Connect is paused.** The onboarding and dashboard CTA is disabled, with a hover/focus/click explanation that Shopify connections are currently unavailable and visitors can continue without Shopify. The owner's final decision retains **Skip for now** and offers no contact-the-owner or store-allowlisting route. The reference setup/native checklist below is retained for future owner testing; it is not a currently executable public UI connection recipe. This change creates no owner bypass or allowlist and changes no Shopify app/account setting. Existing connections retain their explicit removal/retry controls. A frontend-disabled CTA is not a backend access-control guarantee.
+
 Updated 12 November 2026, [RTL-196](../tickets/RTL-196-memory-only-shopify-and-cold-start.md). **No deployment, database, persistent Shopify storage or scheduled cleanup.** Both live and simulated connections use temporary backend memory; the demo storefront/photos remain in the browser. Existing app secrets are already owner-filled. No secret values are read or copied by this change.
 
 ## Existing registration and exact local form

@@ -152,7 +152,7 @@ export class ShopifyController {
         if (this.clock() - this.context.createdAt > 30000) {
           this.update({
             notice:
-              "This saved demo has no recoverable Shopify connection. Start a fresh demo to connect, or continue without Shopify.",
+              "This saved demo has no recoverable Shopify connection. Continue without Shopify.",
           });
           return;
         }
@@ -193,7 +193,7 @@ export class ShopifyController {
           error,
           error instanceof ApiRequestError &&
             (error.code === "FORBIDDEN" || error.code === "STALE")
-            ? "This Shopify connection is no longer available. Start a fresh demo to reconnect. Earlier exports may still be in Shopify."
+            ? "This Shopify connection is no longer available. Continue without Shopify. Earlier exports may still be in Shopify."
             : "Connection could not be verified. Your collection is safe; continue without Shopify or try again.",
         );
     } finally {
@@ -319,7 +319,7 @@ export class ShopifyController {
           });
           this.failure(
             error,
-            "This Shopify connection is no longer available. Start a fresh demo to reconnect. Earlier exports may still be in Shopify.",
+            "This Shopify connection is no longer available. Continue without Shopify. Earlier exports may still be in Shopify.",
           );
         }
       },

@@ -1,5 +1,9 @@
 # Retailor release status
 
+## Current owner-authorized paid rollout — 16 November 2026
+
+[RTL-200](../tickets/RTL-200-deploy-current-paid-demo.md) is prepared under the owner's new explicit paid-deployment request, superseding the November12 hold below. Both new Linux runtime images and offline/native probes pass; refreshed manual advisory evidence retains its limits. All six actual Linux gates pass with912 tests, and preflight matches the exact current fingerprint. Current RTL-199 Connect remains disabled with Skip for now; Shopify credentials/accounts/storage/schedulers are outside this rollout. The existing project, region, two services, domain, runtime identities, numeric secret bindings, limits and paid mode are captured for preservation. Registry upload/no-traffic revisions/frontend-before-backend promotion remain pending the established clean committed candidate gate and missing local Git authorization. [Actual progress and limits](../validation/RTL-200.md). No new rollout, broad public/provider/account acceptance, Git staging/commit/push or paid-model request is claimed.
+
 [RTL-197](../tickets/RTL-197-full-collection-shopify-exports.md) completes local full-collection exports and reusable removal slots, with all six gates/912 tests passing and no actionable final review findings. [Actual evidence](../validation/RTL-197.md). Its validation is separate from RTL-196 and earlier images. No deployment or agent Shopify sign-in is authorized.
 
 ## Local memory-only Shopify fix; deployment prohibited — 12 November 2026

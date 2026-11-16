@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "observedAt": "2026-11-16T14:36:30.612Z",
+  "source": {
+    "baseRevision": "18ae93c28b8e4e1b964b73b1ddc7f7c508008619",
+    "dirtyWhenVerified": true,
+    "fingerprint": "6e13b9bf6cfe250710216c28b6512db64791afc71d4597ab4e92404d66fd04e0",
+    "appInputFiles": 345,
+    "qualityInputFilesCompared": 438,
+    "exactHostContextBytes": true,
+    "normalization": false
+  },
+  "image": {
+    "id": "sha256:c720092e5802e06a2fba49acd2ef1c799569ed4e94df6642a1e0a66b054ddf95",
+    "os": "linux",
+    "architecture": "amd64",
+    "bytes": 1846632085
+  },
+  "observed": {
+    "platform": "linux",
+    "node": "v24.19.0",
+    "pnpm": "11.25.0",
+    "temporaryGitRevision": "e92bbd9c9904be56703b313a3e6586cadf4bfe08",
+    "fingerprint": "6e13b9bf6cfe250710216c28b6512db64791afc71d4597ab4e92404d66fd04e0",
+    "matchesLocalLinuxEvidence": true,
+    "paidRequests": 0,
+    "networkRequests": 0,
+    "publicReleaseAccepted": false
+  },
+  "commands": [
+    "pnpm install --frozen-lockfile",
+    "pnpm check",
+    "node scripts/release/preflight.mjs"
+  ],
+  "gates": {
+    "format": true,
+    "lint": true,
+    "typecheck": true,
+    "boundaries": {
+      "passed": true,
+      "modules": 243
+    },
+    "unit": {
+      "passed": true,
+      "tests": 912,
+      "files": 126
+    },
+    "productionBuild": true
+  },
+  "network": {
+    "install": "Official registry during image preparation",
+    "gates": "none",
+    "verification": "none"
+  },
+  "originalGitMetadata": false,
+  "localEnvironment": false,
+  "rawBuildLogSha256": "f2c0b30db92173ad9ce2bb79e05b1eee7bbf55aa778d51dcfc3ae79278523ed3",
+  "verificationDockerfileSha256": "33e1b8fa82a00c3e4b2c20d6541bedf856ce3cb892682e9d0d6dd921d5812f77",
+  "limitations": [
+    "Actual local Linux run, not a GitHub job or hosted acceptance",
+    "Temporary Git fixture identity differs from the owner repository; app and quality bytes compared independently",
+    "Explicitly blank OPENAI_API_KEY test environment; no credential supplied",
+    "No paid AI, Stripe, cloud object or native Shopify request performed"
+  ]
+}
