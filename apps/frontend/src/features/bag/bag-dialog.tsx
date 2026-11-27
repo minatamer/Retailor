@@ -154,6 +154,7 @@ export function BagDialog() {
     bagOpen,
     bagReceiptId,
     bagNotice,
+    recoveryNotice,
     checkoutReview,
     currencyBusy,
     checkoutBusy,
@@ -178,12 +179,13 @@ export function BagDialog() {
   const [promotion, setPromotion] = useState<{
     scope: string;
     code: string;
-    status: "idle" | "invalid" | "applied";
+    status: "idle" | "invalid";
   }>({
     scope: promoScope,
-    code: state.stripeCheckout?.promoApplied ? BAG_PROMO_CODE : "",
-    status: state.stripeCheckout?.promoApplied ? "applied" : "idle",
+    code: "",
+    status: "idle",
   });
+  const promoApplied = state.shopping.promoApplied === true;
   const promo =
     promotion.scope === promoScope
       ? promotion
@@ -199,7 +201,7 @@ export function BagDialog() {
     historicalScope ?? checkoutReview?.scope ?? selectedScope(state.currency);
   const deduction =
     checkoutReview?.discount ??
-    bagPromoDiscount(entries, promo.status === "applied" ? promo.code : "");
+    bagPromoDiscount(entries, promoApplied ? BAG_PROMO_CODE : "");
   const quote = tryDisplayedBag(entries, scope, deduction);
   const totals = order
     ? displayedOrder(order, scope)
@@ -417,6 +419,11 @@ export function BagDialog() {
           {checkoutNotice}
         </p>
       )}
+      {bagOpen && recoveryNotice && (
+        <p className={styles.checkoutError} role="status">
+          {recoveryNotice}
+        </p>
+      )}
       <div className={styles.screen} key={mode}>
         {order ? (
           <div className={styles.receipt}>
@@ -624,7 +631,8 @@ export function BagDialog() {
                 className={styles.promo}
                 onSubmit={(event) => {
                   event.preventDefault();
-                  if (promo.status === "applied") {
+                  if (promoApplied) {
+                    controller.setBagPromotion(false);
                     setPromotion({
                       scope: promoScope,
                       code: "",
@@ -633,10 +641,12 @@ export function BagDialog() {
                     return;
                   }
                   const code = promo.code.trim().toUpperCase();
+                  const accepted = code === BAG_PROMO_CODE;
+                  if (accepted) controller.setBagPromotion(true);
                   setPromotion({
                     scope: promoScope,
-                    code,
-                    status: code === BAG_PROMO_CODE ? "applied" : "invalid",
+                    code: accepted ? "" : code,
+                    status: accepted ? "idle" : "invalid",
                   });
                 }}
               >
@@ -653,8 +663,8 @@ export function BagDialog() {
                     spellCheck={false}
                     maxLength={24}
                     placeholder={`Try ${BAG_PROMO_CODE}`}
-                    value={promo.code}
-                    readOnly={promo.status === "applied"}
+                    value={promoApplied ? BAG_PROMO_CODE : promo.code}
+                    readOnly={promoApplied}
                     aria-invalid={promo.status === "invalid"}
                     aria-describedby="bag-promo-hint bag-promo-status"
                     onChange={(event) =>
@@ -666,7 +676,7 @@ export function BagDialog() {
                     }
                   />
                   <button type="submit">
-                    {promo.status === "applied" ? "Remove" : "Apply"}
+                    {promoApplied ? "Remove" : "Apply"}
                   </button>
                 </div>
                 <p
@@ -676,7 +686,7 @@ export function BagDialog() {
                     promo.status === "invalid" ? styles.problem : undefined
                   }
                 >
-                  {promo.status === "applied"
+                  {promoApplied
                     ? `${BAG_PROMO_CODE} applied · 10% off`
                     : promo.status === "invalid"
                       ? `That code isn’t valid. Try ${BAG_PROMO_CODE}.`
