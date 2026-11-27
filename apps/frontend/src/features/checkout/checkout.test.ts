@@ -7,6 +7,7 @@ import { checkoutQuote } from "@retailor/commerce/checkout";
 import { stockOf } from "@retailor/commerce/selectors";
 import { bagEntries, bagPromoDiscount, displayedOrder } from "../bag/quote";
 import { SESSION_KEY } from "../session/projection";
+const promotionKey = `${SESSION_KEY}.promotion`;
 const environments: ReturnType<typeof environment>[] = [];
 afterEach(() => environments.splice(0).forEach((env) => env.dispose()));
 async function setup() {
@@ -261,6 +262,7 @@ describe("controller-owned hosted checkout recovery", () => {
   );
   it("restores promotion from a legacy checkout and persists its removal", async () => {
     const x = await setup();
+    x.controller.setBagPromotion(true);
     const discount = bagPromoDiscount(
       bagEntries(
         x.controller.getSnapshot().state.graph,
@@ -280,6 +282,80 @@ describe("controller-owned hosted checkout recovery", () => {
     restored.dispose();
     const refreshed = await x.env.open({ checkoutRequest: x.port });
     expect(refreshed.getSnapshot().state.shopping.promoApplied).toBe(false);
+  });
+  it("retains the bag and photos without adding a field the prior frontend rejects", async () => {
+    const x = await setup();
+    x.controller.setBagPromotion(true);
+    const original = x.controller.getSnapshot().state;
+    const saved = JSON.parse(x.env.storage.getItem(SESSION_KEY)!);
+    expect(saved.shopping).toEqual({
+      visitId: original.shopping.visitId,
+      lastActivityAt: original.shopping.lastActivityAt,
+      buyerId: original.shopping.buyerId,
+      draftId: original.shopping.draftId,
+      lastOrderId: original.shopping.lastOrderId,
+    });
+    x.controller.dispose();
+    const refreshed = await x.env.open();
+    expect(refreshed.getSnapshot().state.shopping.promoApplied).toBe(true);
+    expect(refreshed.getSnapshot().state.graph.bag).toEqual(original.graph.bag);
+    expect(refreshed.photos.availableIds()).toEqual(
+      new Set(original.selectedIds),
+    );
+    refreshed.dispose();
+
+    // The previous frontend may rewrite the compatible workspace without the promotion record.
+    x.env.advance(1);
+    saved.savedAt = new Date(x.env.clock()).toISOString();
+    x.env.storage.setItem(SESSION_KEY, JSON.stringify(saved));
+    const afterRollback = await x.env.open();
+    expect(afterRollback.getSnapshot().state.graph).toEqual(original.graph);
+    expect(afterRollback.getSnapshot().state.shopping.promoApplied).toBe(false);
+    expect(x.env.storage.getItem(promotionKey)).toBeNull();
+  });
+  it("migrates an inline promotion and clears its separate record on reset", async () => {
+    const x = await setup();
+    const saved = JSON.parse(x.env.storage.getItem(SESSION_KEY)!);
+    saved.shopping.promoApplied = true;
+    x.env.storage.setItem(SESSION_KEY, JSON.stringify(saved));
+    x.controller.dispose();
+
+    const refreshed = await x.env.open();
+    expect(refreshed.getSnapshot().state.shopping.promoApplied).toBe(true);
+    expect(
+      JSON.parse(x.env.storage.getItem(SESSION_KEY)!).shopping,
+    ).not.toHaveProperty("promoApplied");
+    expect(x.env.storage.getItem(promotionKey)).toBeTruthy();
+    await refreshed.reset();
+    expect(x.env.storage.getItem(promotionKey)).toBeNull();
+    expect(refreshed.getSnapshot().state.graph.bag).toHaveLength(0);
+  });
+  it("keeps the saved workspace when the separate promotion cannot be written or parsed", async () => {
+    const x = await setup();
+    const workspace = x.controller.getSnapshot().state.graph;
+    const setItem = x.env.storage.setItem.bind(x.env.storage);
+    const write = vi
+      .spyOn(x.env.storage, "setItem")
+      .mockImplementation((key, value) => {
+        if (key === promotionKey) throw new Error("storage denied");
+        setItem(key, value);
+      });
+    x.controller.setBagPromotion(true);
+    expect(x.controller.getSnapshot().state.shopping.promoApplied).toBe(true);
+    expect(x.controller.getSnapshot().recoveryNotice).toContain(
+      "bag promotion may reset",
+    );
+    expect(JSON.parse(x.env.storage.getItem(SESSION_KEY)!).graph).toEqual(
+      workspace,
+    );
+    write.mockRestore();
+    x.controller.dispose();
+
+    x.env.storage.setItem(promotionKey, "invalid JSON");
+    const refreshed = await x.env.open();
+    expect(refreshed.getSnapshot().state.graph).toEqual(workspace);
+    expect(refreshed.getSnapshot().state.shopping.promoApplied).toBe(false);
+    expect(refreshed.getSnapshot().recoveryNotice).toBe("");
   });
   it("uses the existing recovery notice when a terminal checkout cannot be saved", async () => {
     const x = await setup();
