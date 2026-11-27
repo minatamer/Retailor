@@ -259,6 +259,13 @@ export function restoreProjection(
     // Saved provenance cannot select the current transport or label new fixture work as live.
     // Public-mode rejection above runs before adopting this runtime's mode.
     fixture: fixtureAllowed,
+    shopping: {
+      ...state.shopping,
+      promoApplied:
+        state.shopping.promoApplied ??
+        state.stripeCheckout?.promoApplied ??
+        false,
+    },
     graph:
       state.scenario && !state.stripeCheckout
         ? completeDemoReviews(graph, state.scenario.preset)
