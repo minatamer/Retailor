@@ -1,6 +1,7 @@
 import { isApiRoute } from "@retailor/contracts/api";
 import type { ErrorCode } from "@retailor/contracts/api";
 import type { CatalogueDiagnostic } from "../catalogue/diagnostics.js";
+import { StripeSessionResponseFailure } from "../checkout/provider.js";
 
 export interface FailureDiagnostic {
   schemaVersion: 1;
@@ -11,6 +12,7 @@ export interface FailureDiagnostic {
   status: number;
   exception: string;
   locations: string[];
+  stripeSessionIssues?: StripeSessionResponseFailure["issues"];
 }
 export type DiagnosticSink = (
   event: FailureDiagnostic | CatalogueDiagnostic,
@@ -31,6 +33,7 @@ const names = new Set([
   "ProviderBadRequest",
   "ProviderHttpFailure",
   "ProviderConnectionFailure",
+  "StripeSessionResponseRejected",
 ]);
 export function failureDiagnostic(
   error: unknown,
@@ -66,6 +69,9 @@ export function failureDiagnostic(
     exception:
       error instanceof Error && names.has(error.name) ? error.name : "unknown",
     locations,
+    ...(error instanceof StripeSessionResponseFailure
+      ? { stripeSessionIssues: error.issues }
+      : {}),
   };
 }
 /** Inert factory; explicit server startup enables private, content-free output. */
