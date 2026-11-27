@@ -119,6 +119,7 @@ describe("controller-owned hosted checkout recovery", () => {
     expect(state.graph.orders).toHaveLength(before.orders.length + 1);
     expect(state.graph.bag).toEqual([]);
     expect(state.shopping.lastOrderId).toBe(pending.orderId);
+    expect(state.shopping.promoApplied).toBe(false);
     expect(restored.getSnapshot().bagReceiptId).toBe(pending.orderId);
     expect(state.checkoutOrders).toEqual([
       { attemptId: pending.attemptId, orderId: pending.orderId },
@@ -190,10 +191,23 @@ describe("controller-owned hosted checkout recovery", () => {
     },
   );
   it.each(["open", "cancelled", "expired"] as const)(
-    "never places an order for %s status",
+    "restores the right checkout state after status %s and immediate refresh",
     async (status) => {
       const x = await setup();
-      await x.controller.startStripeCheckout();
+      x.controller.go("dashboard");
+      await x.controller.selectCurrency("EUR");
+      x.controller.go("storefront");
+      x.controller.openBag();
+      x.controller.setBagPromotion(true);
+      const discount = bagPromoDiscount(
+        bagEntries(
+          x.controller.getSnapshot().state.graph,
+          x.controller.photos.availableIds(),
+        ),
+        "THREAD10",
+      );
+      x.controller.reviewBag(discount);
+      await x.controller.checkout(discount);
       const pending = x.controller.getSnapshot().state.stripeCheckout!;
       const before = x.controller.getSnapshot().state.graph;
       const complete = vi.mocked(x.port.status).getMockImplementation()!;
@@ -213,8 +227,110 @@ describe("controller-owned hosted checkout recovery", () => {
       expect(!!restored.getSnapshot().state.stripeCheckout).toBe(
         status === "open",
       );
+      expect(
+        JSON.parse(x.env.storage.getItem(SESSION_KEY)!).stripeCheckout,
+      ).toEqual(status === "open" ? pending : null);
+      restored.dispose();
+      const refreshed = await x.env.open({
+        checkoutRequest: x.port,
+        checkoutNavigate: x.navigate,
+      });
+      expect(refreshed.getSnapshot().state.stripeCheckout).toEqual(
+        status === "open" ? pending : null,
+      );
+      expect(refreshed.getSnapshot().state.graph.bag).toEqual(before.bag);
+      expect(refreshed.getSnapshot().state.shopping.promoApplied).toBe(true);
+      expect(refreshed.getSnapshot().state.currency).toEqual(
+        restored.getSnapshot().state.currency,
+      );
+      if (status !== "open") {
+        refreshed.openBag();
+        refreshed.reviewBag(discount);
+        await refreshed.checkout(discount);
+        const next = refreshed.getSnapshot().state.stripeCheckout;
+        expect(next).toMatchObject({
+          scope: pending.scope,
+          total: pending.total,
+          promoApplied: true,
+        });
+        expect(next?.attemptId).not.toBe(pending.attemptId);
+        expect(x.port.start).toHaveBeenCalledTimes(2);
+        expect(x.port.status).toHaveBeenCalledOnce();
+      }
     },
   );
+  it("restores promotion from a legacy checkout and persists its removal", async () => {
+    const x = await setup();
+    const discount = bagPromoDiscount(
+      bagEntries(
+        x.controller.getSnapshot().state.graph,
+        x.controller.photos.availableIds(),
+      ),
+      "THREAD10",
+    );
+    await x.controller.startStripeCheckout(discount);
+    const saved = JSON.parse(x.env.storage.getItem(SESSION_KEY)!);
+    delete saved.shopping.promoApplied;
+    x.env.storage.setItem(SESSION_KEY, JSON.stringify(saved));
+    x.controller.dispose();
+
+    const restored = await x.env.open({ checkoutRequest: x.port });
+    expect(restored.getSnapshot().state.shopping.promoApplied).toBe(true);
+    restored.setBagPromotion(false);
+    restored.dispose();
+    const refreshed = await x.env.open({ checkoutRequest: x.port });
+    expect(refreshed.getSnapshot().state.shopping.promoApplied).toBe(false);
+  });
+  it("uses the existing recovery notice when a terminal checkout cannot be saved", async () => {
+    const x = await setup();
+    await x.controller.startStripeCheckout();
+    const pending = x.controller.getSnapshot().state.stripeCheckout!;
+    const saved = x.env.storage.getItem(SESSION_KEY);
+    const complete = vi.mocked(x.port.status).getMockImplementation()!;
+    vi.mocked(x.port.status).mockImplementationOnce(async (...args) => ({
+      ...(await complete(...args)),
+      status: "expired",
+    }));
+    x.controller.dispose();
+    const restored = await x.env.open({ checkoutRequest: x.port });
+    vi.spyOn(x.env.storage, "setItem").mockImplementationOnce(() => {
+      throw new Error("storage denied");
+    });
+    await restored.resumeStripeCheckout(pending.attemptId, false);
+
+    const snapshot = restored.getSnapshot();
+    expect(snapshot.state.stripeCheckout).toBeNull();
+    expect(snapshot.state.graph.bag).toHaveLength(1);
+    expect(snapshot.state.graph.orders).toHaveLength(0);
+    expect(snapshot.checkoutOutcome).toBe("expired");
+    expect(snapshot.checkoutBusy).toBe(false);
+    expect(snapshot.recoveryNotice).toContain("Browser storage is unavailable");
+    expect(x.env.storage.getItem(SESSION_KEY)).toBe(saved);
+  });
+  it("places one simulated order and clears the saved promotion when Stripe is disabled", async () => {
+    const x = await setup();
+    vi.mocked(x.port.available).mockResolvedValue(false);
+    x.controller.openBag();
+    x.controller.setBagPromotion(true);
+    const state = x.controller.getSnapshot().state;
+    const discount = bagPromoDiscount(
+      bagEntries(state.graph, x.controller.photos.availableIds()),
+      "THREAD10",
+    );
+    x.controller.closeBag();
+    x.controller.openBag();
+    x.controller.reviewBag(discount);
+    await x.controller.checkout(discount);
+
+    expect(x.controller.getSnapshot().state.graph.orders).toHaveLength(1);
+    expect(x.controller.getSnapshot().state.graph.orders[0]?.discount).toBe(
+      discount,
+    );
+    expect(x.controller.getSnapshot().state.shopping.promoApplied).toBe(false);
+    expect(x.controller.getSnapshot().bagReceiptId).toBeTruthy();
+    expect(x.port.start).not.toHaveBeenCalled();
+    expect(x.port.status).not.toHaveBeenCalled();
+  });
   it("retries verification through the single Checkout action without invalidating the paid attempt", async () => {
     const x = await setup();
     x.controller.reviewBag();
