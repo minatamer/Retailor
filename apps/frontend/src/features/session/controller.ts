@@ -146,10 +146,12 @@ import {
   INITIAL_DESIGN,
   SESSION_KEY,
   SESSION_BYTES,
+  clearSavedProjection,
+  readSavedPromotion,
   restoreProjection,
   recoverDesignPresets,
   recoverCurrency,
-  serializeProjection,
+  writeProjection,
 } from "./projection";
 import type { Projection, Stage } from "./projection";
 import {
@@ -487,24 +489,29 @@ export class SessionController {
   }
   private persist() {
     try {
-      if (!this.options.storage) throw new Error("Storage unavailable");
-      this.options.storage?.setItem(
-        SESSION_KEY,
-        serializeProjection(
-          {
-            ...this.snapshot.state,
-            pendingProvider:
-              this.snapshot.state.stage === "process"
-                ? "catalogue"
-                : this.logoOperation
-                  ? "logos"
-                  : this.assistantOperation
-                    ? "assistant"
-                    : null,
-          },
-          this.clock(),
-        ),
+      const { storage } = this.options;
+      if (!storage) throw new Error("Storage unavailable");
+      const { promotionSaved } = writeProjection(
+        storage,
+        {
+          ...this.snapshot.state,
+          pendingProvider:
+            this.snapshot.state.stage === "process"
+              ? "catalogue"
+              : this.logoOperation
+                ? "logos"
+                : this.assistantOperation
+                  ? "assistant"
+                  : null,
+        },
+        this.clock(),
       );
+      if (!promotionSaved)
+        this.snapshot = {
+          ...this.snapshot,
+          recoveryNotice:
+            "Your workspace is saved. The bag promotion may reset on refresh.",
+        };
     } catch {
       this.snapshot = {
         ...this.snapshot,
@@ -529,6 +536,7 @@ export class SessionController {
           raw,
           this.clock(),
           this.options.fixtureAllowed,
+          readSavedPromotion(this.options.storage),
         );
         interrupted =
           restored.pendingProvider !== null ||
@@ -557,7 +565,7 @@ export class SessionController {
       this.snapshot.recoveryNotice =
         "The saved workspace is unavailable or expired. Begin a fresh collection; no processing was repeated.";
       try {
-        this.options.storage?.removeItem(SESSION_KEY);
+        clearSavedProjection(this.options.storage);
       } catch {
         /* Memory remains usable. */
       }
@@ -786,8 +794,11 @@ export class SessionController {
       )
         return false;
       try {
-        const encoded = serializeProjection(state, this.clock());
-        this.options.storage.setItem(SESSION_KEY, encoded);
+        const { encoded } = writeProjection(
+          this.options.storage,
+          state,
+          this.clock(),
+        );
         return this.options.storage.getItem(SESSION_KEY) === encoded;
       } catch {
         return false;
@@ -4676,7 +4687,7 @@ export class SessionController {
     });
     const cleanupNotices: string[] = [];
     try {
-      this.options.storage?.removeItem(SESSION_KEY);
+      clearSavedProjection(this.options.storage);
     } catch {
       cleanupNotices.push(
         "Saved metadata could not be cleared; its original fixed expiry still applies.",
