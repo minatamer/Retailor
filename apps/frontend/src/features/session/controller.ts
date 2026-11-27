@@ -2040,6 +2040,14 @@ export class SessionController {
       false,
     );
   }
+  setBagPromotion(promoApplied: boolean) {
+    if (
+      !this.shoppingAllowed() ||
+      this.snapshot.state.shopping.promoApplied === promoApplied
+    )
+      return;
+    this.state({ shopping: { ...this.snapshot.state.shopping, promoApplied } });
+  }
   closeBag() {
     this.checkoutOperation?.abort();
     this.checkoutCapability?.abort();
@@ -2310,7 +2318,12 @@ export class SessionController {
       state: freeze({
         ...state,
         graph,
-        shopping: { ...shopping, draftId: null, lastOrderId: orderId },
+        shopping: {
+          ...shopping,
+          draftId: null,
+          lastOrderId: orderId,
+          promoApplied: false,
+        },
         stripeCheckout: null,
         checkoutOrders: [
           ...state.checkoutOrders,
@@ -2559,9 +2572,10 @@ export class SessionController {
       )
         throw new ApiRequestError("STALE");
       if (result.status === "complete") return this.settleStripeOrder(pending);
+      const terminal = result.status !== "open";
       this.update(
         {
-          ...(result.status !== "open"
+          ...(terminal
             ? {
                 state: freeze({ ...this.snapshot.state, stripeCheckout: null }),
               }
@@ -2574,7 +2588,7 @@ export class SessionController {
                 ? "That checkout expired. Your bag is saved."
                 : "",
         },
-        false,
+        terminal,
       );
     } catch {
       if (this.active && this.checkoutOperation === owner)
@@ -2767,6 +2781,7 @@ export class SessionController {
           ...state.shopping,
           draftId: null,
           lastOrderId: review.command.payload.orderId,
+          promoApplied: false,
         },
         orderDisplays: [
           ...state.orderDisplays,
