@@ -57,6 +57,7 @@ function WorkspaceFlow() {
     state,
     notice,
     recoveryNotice,
+    bagOpen,
     ready,
     sampleBusy,
     processStep,
@@ -210,7 +211,7 @@ function WorkspaceFlow() {
                             width={asset.image.width}
                             height={asset.image.height}
                             alt={`Generated sample clothing ${asset.id}`}
-                            sizes="80px"
+                            unoptimized
                           />
                         ))}
                     </div>
@@ -275,7 +276,7 @@ function WorkspaceFlow() {
         <p className={styles.notice} role="status">
           {notice}
         </p>
-        {recoveryNotice && (
+        {recoveryNotice && !bagOpen && (
           <p className={styles.recovery} role="status">
             {recoveryNotice}
           </p>
