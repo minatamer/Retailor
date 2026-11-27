@@ -1,20 +1,118 @@
 import { z } from "zod";
-import { CheckoutUrlSchema } from "@retailor/contracts/checkout";
+import {
+  CheckoutUrlSchema,
+  checkoutUrlSessionId,
+} from "@retailor/contracts/checkout";
 import type { CheckoutQuote } from "@retailor/commerce/checkout";
 import type { CheckoutStart } from "@retailor/contracts/checkout";
 type Theme = CheckoutStart["brand"]["theme"];
 import { boundedBytes } from "../security/bounded.js";
-import { deny } from "../security/errors.js";
+import { deny, OperationFailure } from "../security/errors.js";
 
-const SessionSchema = z.object({
-  id: z.string().regex(/^cs_test_[A-Za-z0-9_]+$/u),
-  livemode: z.literal(false),
-  status: z.enum(["open", "complete", "expired"]),
-  payment_status: z.enum(["paid", "unpaid", "no_payment_required"]),
-  amount_total: z.number().int().nonnegative(),
-  currency: z.enum(["usd", "eur"]),
-  url: CheckoutUrlSchema.nullable(),
-});
+const SessionSchema = z
+  .object({
+    id: z.string().regex(/^cs_test_[A-Za-z0-9_]+$/u),
+    livemode: z.literal(false),
+    status: z.enum(["open", "complete", "expired"]),
+    payment_status: z.enum(["paid", "unpaid", "no_payment_required"]),
+    amount_total: z.number().int().nonnegative(),
+    currency: z.enum(["usd", "eur"]),
+    url: CheckoutUrlSchema.nullable(),
+  })
+  .refine(({ id, url }) => url === null || checkoutUrlSessionId(url) === id, {
+    path: ["url"],
+    error: "Stripe checkout URL must match its sandbox session",
+  });
+const SessionField = SessionSchema.keyof();
+const checkoutPathParts = new Set([
+  "c",
+  "checkout",
+  "pay",
+  "payment",
+  "payments",
+  "redirect",
+  "session",
+  "sessions",
+  "s",
+  "r",
+  "p",
+]);
+
+function checkoutUrlShape(value: string) {
+  const parsed = URL.parse(value);
+  const hash = value.indexOf("#");
+  const beforeFragment = hash < 0 ? value : value.slice(0, hash);
+  const fragment = hash < 0 ? "" : value.slice(hash + 1);
+  return {
+    parseable: parsed !== null,
+    exactHttpsPrefix: value.startsWith("https://"),
+    host: !parsed
+      ? "unparseable"
+      : parsed.hostname === "checkout.stripe.com"
+        ? "checkout.stripe.com"
+        : parsed.hostname.endsWith(".stripe.com")
+          ? "other-stripe-host"
+          : "other-host",
+    exactCheckoutAuthority:
+      /^[A-Za-z][A-Za-z0-9+.-]*:\/\/checkout\.stripe\.com\//u.test(value),
+    explicitPort: /:\d+$/u.test(
+      /^[a-z][a-z0-9+.-]*:\/\/([^/?#\\]*)/iu.exec(value)?.[1] ?? "",
+    ),
+    userInfo: Boolean(parsed?.username || parsed?.password),
+    path: (parsed?.pathname.split("/").slice(1, 5) ?? []).map((part) =>
+      part === ""
+        ? "empty"
+        : checkoutPathParts.has(part)
+          ? part
+          : part.startsWith("cs_test_")
+            ? "sandbox-session"
+            : "redacted",
+    ),
+    whitespaceBeforeFragment: /\s/u.test(beforeFragment),
+    whitespaceInFragment: /\s/u.test(fragment),
+    backslashBeforeFragment: beforeFragment.includes("\\"),
+    backslashInFragment: fragment.includes("\\"),
+  };
+}
+interface StripeSessionIssue {
+  field: z.infer<typeof SessionField> | "response";
+  code: z.ZodIssue["code"];
+  receivedType: string;
+  urlShape?: ReturnType<typeof checkoutUrlShape>;
+}
+export class StripeSessionResponseFailure extends OperationFailure {
+  readonly issues: readonly StripeSessionIssue[];
+
+  constructor(value: unknown, validation: z.ZodError) {
+    super("UPSTREAM_FAILED", 502);
+    this.name = "StripeSessionResponseRejected";
+    const response =
+      value !== null && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : undefined;
+    this.issues = validation.issues.slice(0, 8).map(({ path, code }) => {
+      const field = SessionField.safeParse(path[0]);
+      const received = field.success ? response?.[field.data] : value;
+      return {
+        field: field.success ? field.data : "response",
+        code,
+        receivedType:
+          received === undefined
+            ? "missing"
+            : received === null
+              ? "null"
+              : Array.isArray(received)
+                ? "array"
+                : typeof received,
+        ...(field.success &&
+        field.data === "url" &&
+        typeof received === "string"
+          ? { urlShape: checkoutUrlShape(received) }
+          : {}),
+      };
+    });
+  }
+}
 export type StripeSession = z.infer<typeof SessionSchema>;
 export interface CheckoutPayment {
   create(
@@ -77,7 +175,9 @@ export function stripeSandbox(
   };
   const session = (value: unknown) => {
     const parsed = SessionSchema.safeParse(value);
-    return parsed.success ? parsed.data : deny("UPSTREAM_FAILED", 502);
+    if (!parsed.success)
+      throw new StripeSessionResponseFailure(value, parsed.error);
+    return parsed.data;
   };
   const checkedId = (id: string) =>
     /^cs_test_[A-Za-z0-9_]+$/u.test(id) ? id : deny("FORBIDDEN", 403);
