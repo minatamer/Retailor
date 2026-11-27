@@ -37,7 +37,13 @@ import {
   reconcileSetup,
 } from "../assistants/setup";
 export const SESSION_KEY = "retailor.workspace.v1";
+const PROMOTION_KEY = "retailor.workspace.v1.promotion";
 export const SESSION_BYTES = 2 * 1024 * 1024;
+const SavedPromotionSchema = z.strictObject({
+  workspaceId: IdSchema,
+  savedAt: TimestampSchema,
+  applied: z.boolean(),
+});
 export const StageSchema = z.enum([
   "choose",
   "process",
@@ -105,6 +111,7 @@ export function restoreProjection(
   input: unknown,
   now: number,
   fixtureAllowed: boolean,
+  promotion?: z.infer<typeof SavedPromotionSchema>,
 ) {
   const repaired = recoverDesignPresets(input);
   const currencyRecovery = recoverCurrency(repaired.input, now, fixtureAllowed);
@@ -263,6 +270,10 @@ export function restoreProjection(
       ...state.shopping,
       promoApplied:
         state.shopping.promoApplied ??
+        (promotion?.workspaceId === graph.workspaceId &&
+        promotion.savedAt === state.savedAt
+          ? promotion.applied
+          : undefined) ??
         state.stripeCheckout?.promoApplied ??
         false,
     },
@@ -304,7 +315,13 @@ export function serializeProjection(state: Projection, now: number) {
     designEditing: state.designEditing,
     currency: state.currency,
     orderDisplays: state.orderDisplays,
-    shopping: state.shopping,
+    shopping: {
+      visitId: state.shopping.visitId,
+      lastActivityAt: state.shopping.lastActivityAt,
+      buyerId: state.shopping.buyerId,
+      draftId: state.shopping.draftId,
+      lastOrderId: state.shopping.lastOrderId,
+    },
     stripeCheckout: state.stripeCheckout,
     checkoutOrders: state.checkoutOrders,
     scenario: state.scenario,
@@ -319,6 +336,59 @@ export function serializeProjection(state: Projection, now: number) {
   if (serializedBytes(selected) > SESSION_BYTES)
     throw new Error("This workspace exceeds its 2-MiB recovery envelope.");
   return encoded;
+}
+
+export function readSavedPromotion(storage?: Pick<Storage, "getItem">) {
+  try {
+    const value = storage?.getItem(PROMOTION_KEY);
+    if (value && value.length <= 256)
+      return SavedPromotionSchema.safeParse(JSON.parse(value)).data;
+  } catch {
+    // The workspace remains readable when its optional promotion is unavailable.
+  }
+}
+
+export function writeProjection(
+  storage: Pick<Storage, "setItem" | "removeItem">,
+  state: Projection,
+  now: number,
+) {
+  const encoded = serializeProjection(state, now);
+  storage.setItem(SESSION_KEY, encoded);
+
+  // Keep version 1 readable by the previous frontend's strict shopping schema.
+  const legacyPromotion = state.stripeCheckout?.promoApplied ?? false;
+  const applied = state.shopping.promoApplied ?? legacyPromotion;
+  try {
+    if (applied === legacyPromotion) storage.removeItem(PROMOTION_KEY);
+    else
+      storage.setItem(
+        PROMOTION_KEY,
+        JSON.stringify({
+          workspaceId: state.graph.workspaceId,
+          savedAt: new Date(now).toISOString(),
+          applied,
+        }),
+      );
+    return { encoded, promotionSaved: true };
+  } catch {
+    if (applied !== legacyPromotion) {
+      try {
+        storage.removeItem(PROMOTION_KEY);
+      } catch {
+        // The main workspace was already saved.
+      }
+    }
+    return { encoded, promotionSaved: false };
+  }
+}
+
+export function clearSavedProjection(storage?: Pick<Storage, "removeItem">) {
+  try {
+    storage?.removeItem(SESSION_KEY);
+  } finally {
+    storage?.removeItem(PROMOTION_KEY);
+  }
 }
 
 /** Repair only obsolete finite IDs. Other malformed or unknown data stays rejected. */
