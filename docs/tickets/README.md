@@ -1,5 +1,7 @@
 # Retailor implementation tickets
 
+Current rollback and local release preparation, 27 November 2026. [RTL-204](RTL-204-preserve-workspace-on-rollback.md) keeps the saved demo workspace readable by the previous frontend and refreshes the local Linux candidate. [Validation](../validation/RTL-204.md).
+
 Current checkout follow-up, 27 November 2026. [RTL-203](RTL-203-diagnose-stripe-session-response.md) traces the localhost `502` to the first path segment of Stripe's hosted sandbox URL. The local correction preserves the exact Stripe origin and binds the payment route to Stripe's session ID. The owner confirms the sandbox handoff works. [Local evidence](../validation/RTL-203.md).
 
 Current local work, 27 November 2026. [RTL-201](RTL-201-persist-terminal-checkout-state.md) persists cancelled and expired checkout retirement and preserves the bag promotion across refresh. [RTL-202](RTL-202-refresh-next-and-checkout-dependencies.md) updates Next and the checkout/storage parser resolutions and serves the prepared sample teasers through the sealed asset path. Exact local Linux images and desktop/phone fake-mode flows were exercised. See [checkout evidence](../validation/RTL-201.md) and [dependency, browser and owner checks](../validation/RTL-202.md).
