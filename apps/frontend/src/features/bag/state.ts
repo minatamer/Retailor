@@ -10,6 +10,7 @@ export const ShoppingSchema = z.strictObject({
   buyerId: IdSchema.nullable(),
   draftId: IdSchema.nullable(),
   lastOrderId: IdSchema.nullable(),
+  promoApplied: z.boolean().optional(),
 });
 export type ShoppingState = z.infer<typeof ShoppingSchema>;
 export const INITIAL_SHOPPING: ShoppingState = {
@@ -18,6 +19,7 @@ export const INITIAL_SHOPPING: ShoppingState = {
   buyerId: null,
   draftId: null,
   lastOrderId: null,
+  promoApplied: false,
 };
 export interface CheckoutReview {
   command: Extract<CommerceCommand, { type: "placeOrder" }>;
