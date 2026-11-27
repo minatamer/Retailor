@@ -21,10 +21,37 @@ export const CHECKOUT_LIMITS = Object.freeze({
   photos: 8,
   statusReads: 12,
 });
+const hostedCheckoutUrl =
+  /^https:\/\/checkout\.stripe\.com\/(?:([^/?#\s\\]+)\/)?pay\/(cs_test_[A-Za-z0-9_]+)(?:[?#][^\s\\]*)?$/u;
+
+export function checkoutUrlSessionId(value: string): string | undefined {
+  const match = hostedCheckoutUrl.exec(value);
+  if (!match) return undefined;
+  const [, namespace, sessionId] = match;
+  if (namespace) {
+    // A namespace may be encoded, but it must stay one ordinary path segment.
+    try {
+      const decoded = decodeURIComponent(namespace);
+      if (
+        decoded === "." ||
+        decoded === ".." ||
+        !/^[A-Za-z0-9._~-]+$/u.test(decoded)
+      )
+        return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  return sessionId;
+}
+
 export const CheckoutUrlSchema = z
   .string()
   .max(4096)
-  .regex(/^https:\/\/checkout\.stripe\.com\/(?:c\/pay\/|pay\/)[^\s\\]+$/u);
+  .refine((value) => checkoutUrlSessionId(value) !== undefined, {
+    error: "Invalid Stripe sandbox checkout URL",
+    abort: true,
+  });
 export const CheckoutIdentityResultSchema = z.strictObject({
   schemaVersion: z.literal(1),
   ready: z.literal(true),
